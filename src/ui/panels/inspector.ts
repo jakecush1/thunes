@@ -436,7 +436,7 @@ export function mountInspector(ctx: UiContext, host: HTMLElement): PanelHandle {
       { equals: shallowEqual },
     ),
   );
-  // Catalogue changes (uploads, discovered library files) can rename things or add dances.
+  // Catalogue changes (library files discovered on the dev server) can rename things or add dances.
   scope.add(
     registry.subscribe(() => {
       const state = store.getState();

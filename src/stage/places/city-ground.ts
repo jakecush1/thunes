@@ -23,7 +23,7 @@ export interface GroundTextures {
 
 /** One repeat of the asphalt / paving photographs, metres. */
 const ASPHALT_TILE = 3.1;
-const PAVING_TILE = 3.5;
+const PAVING_TILE = 2.4;
 /** Width of the kerb stones. */
 const KERB_STONE = 0.3;
 
@@ -108,9 +108,9 @@ const ROAD_ALBEDO = /* glsl */ `
   paint += roadBand(alat, 3.56, 5.7) * step(13.0, along) * roadStripe(along / 6.0, 0.02);
   paint = clamp(paint, 0.0, 1.0) * onRoad * clear * step(${(ROAD + 0.4).toFixed(1)}, along);
   // Worn away where the stones of the asphalt show through, more so in the wheel tracks.
-  float worn = smoothstep(0.35, 0.75, grain + (roadBlot - 0.5) * 0.8 - roadTrack * 0.2);
+  float worn = smoothstep(0.45, 0.9, grain + (roadBlot - 0.5) * 1.1 - roadTrack * 0.25);
   roadPaint = paint * worn;
-  vec3 line = vec3(0.74, 0.72, 0.66) * (0.75 + 0.25 * grain);
+  vec3 line = vec3(0.62, 0.61, 0.57) * (0.65 + 0.35 * grain) * (0.8 + 0.4 * roadBlot);
   diffuseColor.rgb = mix(asphalt, line, roadPaint);
 }
 `;
@@ -122,7 +122,9 @@ roughnessFactor = clamp(0.88 - 0.22 * roadTrack - 0.3 * roadOil - 0.14 * roadPai
 const PAVING_ALBEDO = /* glsl */ `
 {
   vec2 pp = vCityPos.xz;
-  diffuseColor.rgb *= vec3(0.8, 0.79, 0.78) * (0.66 + 0.4 * groundCloud(pp * 0.31 + 5.0) + 0.3 * groundCloud(pp * 0.05));
+  // The slabs of the photograph differ a lot from one to the next: calm them down.
+  vec3 slab = mix(vec3(0.34, 0.32, 0.27), diffuseColor.rgb, 0.55);
+  diffuseColor.rgb = slab * vec3(0.8, 0.79, 0.78) * (0.66 + 0.4 * groundCloud(pp * 0.31 + 5.0) + 0.3 * groundCloud(pp * 0.05));
 }
 `;
 
@@ -264,7 +266,7 @@ export function buildGround(plan: CityPlan, look: CityLook, textures: GroundText
     return mesh;
   };
 
-  const roadMaterial = look.patch(new THREE.MeshStandardMaterial({ map: textures.asphalt, normalMap: textures.asphaltNormal, roughness: 1, metalness: 0 }), 0.5, {
+  const roadMaterial = look.patch(new THREE.MeshStandardMaterial({ map: textures.asphalt, normalMap: textures.asphaltNormal, roughness: 1, metalness: 0 }), 0.42, {
     stageLights: 'ground',
     key: 'road',
     sun: 2.6,
@@ -274,7 +276,7 @@ export function buildGround(plan: CityPlan, look: CityLook, textures: GroundText
   });
   add(road, roadMaterial, 'city-road');
 
-  const pavingMaterial = look.patch(new THREE.MeshStandardMaterial({ map: textures.paving, normalMap: textures.pavingNormal, roughness: 0.86, metalness: 0 }), 0.5, {
+  const pavingMaterial = look.patch(new THREE.MeshStandardMaterial({ map: textures.paving, normalMap: textures.pavingNormal, roughness: 0.86, metalness: 0 }), 0.42, {
     stageLights: 'ground',
     key: 'paving',
     sun: 1.6,
@@ -283,7 +285,7 @@ export function buildGround(plan: CityPlan, look: CityLook, textures: GroundText
   });
   add(paving, pavingMaterial, 'city-pavement');
 
-  const kerbMaterial = look.patch(new THREE.MeshStandardMaterial({ map: textures.concrete, roughness: 0.82, metalness: 0, color: 0xd0ccc4 }), 0.5, {
+  const kerbMaterial = look.patch(new THREE.MeshStandardMaterial({ map: textures.concrete, roughness: 0.82, metalness: 0, color: 0xd0ccc4 }), 0.42, {
     stageLights: 'ground',
     key: 'kerb',
     albedo: KERB_ALBEDO,
@@ -303,7 +305,7 @@ export function buildGround(plan: CityPlan, look: CityLook, textures: GroundText
       roughness: 0.72,
       metalness: 0,
     }),
-    0.5,
+    0.42,
     { stageLights: 'ground', key: 'decal', sun: 2.6 },
   );
   add(decals, decalMaterial, 'city-decals', true).renderOrder = 1;

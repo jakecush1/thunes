@@ -2,10 +2,7 @@
  * Lab page for the stage environment. Dev only.
  *
  * URL parameters:
- *   bg=<preset id|custom>  color=<rrggbb> (custom background colour)
- *   floor=grid|checker|tiles|none   floorColor=<rrggbb>
- *   fog=0..1  brightness=0..2  exposure=0.2..2.5  quality=low|medium|high
- *   strobe=0..1 (intensity)  allow=1 (strobe consent)  strobeBpm=<n>  sync=0|1  division=1|2|4
+ *   bg=<backdrop preset id>   quality=low|medium|high
  *   cam=px,py,pz,tx,ty,tz   hud=0 (hide the readout)   props=0 (no reference objects)
  *
  * window.__thunes exposes: stage, store, audio, presets, setScene(patch), setUi(patch),
@@ -16,37 +13,15 @@ import { DEFAULT_CAMERA } from '../src/config';
 import { BACKGROUNDS } from '../src/stage/backgrounds';
 import { createStage } from '../src/stage/stage';
 import type { StageContext, StageSystem } from '../src/stage/system';
-import type { CameraPose, CaptureOptions, FloorStyle, Quality, SceneSettings, UiState } from '../src/types';
+import type { CameraPose, CaptureOptions, Quality, SceneSettings, UiState } from '../src/types';
 import { createFakeAudio, createFakeRegistry, createFakeStore } from './fakes';
 
 const params = new URLSearchParams(location.search);
-const num = (key: string): number | undefined => {
-  const raw = params.get(key);
-  if (raw === null || raw === '') return undefined;
-  const value = Number(raw);
-  return Number.isFinite(value) ? value : undefined;
-};
-const hex = (key: string): string | undefined => {
-  const raw = params.get(key);
-  return raw ? `#${raw.replace(/^#/, '')}` : undefined;
-};
-
 const scene: Partial<SceneSettings> = {};
 if (params.has('bg')) scene.background = params.get('bg')!;
-if (hex('color')) scene.backgroundColor = hex('color')!;
-if (params.has('floor')) scene.floorStyle = params.get('floor') as FloorStyle;
-if (hex('floorColor')) scene.floorColor = hex('floorColor')!;
-if (num('fog') !== undefined) scene.fog = num('fog')!;
-if (num('brightness') !== undefined) scene.brightness = num('brightness')!;
-if (num('exposure') !== undefined) scene.exposure = num('exposure')!;
-if (num('strobe') !== undefined) scene.strobeIntensity = num('strobe')!;
-if (num('strobeBpm') !== undefined) scene.strobeBpm = num('strobeBpm')!;
-if (params.has('sync')) scene.strobeSync = params.get('sync') !== '0';
-if (num('division') !== undefined) scene.strobeDivision = num('division') as 1 | 2 | 4;
 
 const ui: Partial<UiState> = {};
 if (params.has('quality')) ui.quality = params.get('quality') as Quality;
-if (params.get('allow') === '1') ui.strobeAllowed = true;
 
 let camera: CameraPose = DEFAULT_CAMERA;
 const cam = params.get('cam')?.split(',').map(Number);
@@ -104,7 +79,7 @@ else {
   setInterval(() => {
     const info = stage.debug();
     const s = store.getState();
-    hud.textContent = `${s.scene.background} / ${s.scene.floorStyle} / ${s.ui.quality}\n${info.fps.toFixed(0)} fps  ${info.drawCalls} calls  ${info.triangles} tris  ${stage.canvas.width}x${stage.canvas.height}`;
+    hud.textContent = `${s.scene.background} / ${s.ui.quality}\n${info.fps.toFixed(0)} fps  ${info.drawCalls} calls  ${info.triangles} tris  ${stage.canvas.width}x${stage.canvas.height}`;
   }, 500);
 }
 
@@ -140,6 +115,8 @@ async function sheet(
     const tile = tiles[i]!;
     store.updateScene({ ...before.scene, ...layout.base, ...tile.scene });
     if (tile.ui) store.updateUi(tile.ui);
+    // A place appears once its scenery is built.
+    await stage.backdropReady();
     const options: CaptureOptions = { width, height };
     if (tile.camera) options.camera = tile.camera;
     const image = await loadImage(stage.capture(options));

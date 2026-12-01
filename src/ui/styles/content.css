@@ -1,5 +1,5 @@
 /* Content components: figure, avatar, slot bar, dance card, card grid, track list,
-   levels, disc, progress, dropzone, callout, toast, tooltip, kbd, hint card, wordmark. */
+   levels, disc, progress, toast, tooltip, kbd, hint card, wordmark. */
 /* --- Figure: mannequin silhouettes drawn from the pose sprite ------------- */
 .figure { display: block; height: 100%; width: auto; aspect-ratio: 100 / 160; overflow: visible; }
 .mq__leg, .mq__arm { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
@@ -169,16 +169,6 @@
 }
 .card.is-selected .card__check { display: grid; }
 .card__check .icon { width: 14px; height: 14px; stroke-width: 2.8; }
-.card--upload {
-  align-content: center; justify-items: center; gap: var(--sp-1);
-  min-height: 150px; padding: var(--sp-3);
-  background: rgb(243 233 210 / 0.025);
-  box-shadow: none; border: 1.5px dashed var(--line-strong);
-  color: var(--text-2); text-align: center;
-}
-.card--upload:hover { border-color: var(--accent); background: rgb(242 138 46 / 0.08); box-shadow: none; color: var(--text-1); }
-.card--upload .card__title { margin: var(--sp-1) 0 0; color: var(--text-1); white-space: normal; }
-.card--upload .card__meta { margin: 0; white-space: normal; }
 .card__badge {
   display: grid; place-items: center;
   width: 44px; height: 44px; border-radius: var(--r-lg);
@@ -246,33 +236,6 @@
 /* --- Progress ---------------------------------------------------------------- */
 .progress { --val: 0%; height: 6px; overflow: hidden; border-radius: var(--r-pill); background: var(--track); box-shadow: 0 0 0 1px rgb(243 233 210 / 0.07); }
 .progress__bar { width: var(--val); height: 100%; border-radius: inherit; background: var(--accent-grad); background-size: calc(100% * 100 / max(1, var(--val-n, 100))) 100%; transition: width var(--dur-slow) var(--ease-out); }
-
-/* --- Dropzone ------------------------------------------------------------------ */
-.dropzone {
-  display: flex; align-items: center; gap: var(--sp-3);
-  width: 100%; padding: 10px var(--sp-3);
-  border: 1.5px dashed var(--line-strong); border-radius: var(--r-md);
-  background: rgb(243 233 210 / 0.025);
-  color: var(--text-2); text-align: left; line-height: var(--lh-snug);
-  cursor: pointer;
-  transition: border-color var(--dur-base), background var(--dur-base), color var(--dur-fast);
-}
-.dropzone:hover, .dropzone.is-over { border-color: var(--accent); background: rgb(242 138 46 / 0.08); color: var(--text-1); }
-.dropzone__icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-sm); background: var(--lit-bg); box-shadow: var(--lit-ring); color: var(--text-1); }
-.dropzone strong { display: block; color: var(--text-1); font-weight: var(--fw-semi); }
-.dropzone small { font-size: var(--fs-sm); }
-
-/* --- Callout -------------------------------------------------------------------- */
-.callout {
-  display: flex; gap: var(--sp-2);
-  padding: var(--sp-2) 10px;
-  border-radius: var(--r-sm);
-  background: var(--warn-bg);
-  box-shadow: inset 0 0 0 1px rgb(233 185 73 / 0.38);
-  color: var(--warn-text);
-  font-size: var(--fs-sm); line-height: 1.35;
-}
-.callout .icon { margin-top: 1px; color: var(--warn); }
 
 /* --- Toast ------------------------------------------------------------------------ */
 .toast-stack {

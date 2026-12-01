@@ -45,9 +45,9 @@ interface CarSpec {
   tumble: number;
 }
 
-const SEDAN: CarSpec = { length: 4.66, width: 1.82, height: 1.44, wheelRadius: 0.33, axleFront: 1.41, axleRear: -1.32, clearance: 0.2, beltFront: 0.69, belt: 0.95, beltRear: 0.93, noseRadius: 0.44, tailRadius: 0.36, cowl: 0.98, roofFront: 0.2, roofRear: -0.92, deck: -1.62, tumble: 0.19 };
-const HATCH: CarSpec = { length: 4.12, width: 1.78, height: 1.49, wheelRadius: 0.32, axleFront: 1.22, axleRear: -1.3, clearance: 0.2, beltFront: 0.72, belt: 0.97, beltRear: 0.99, noseRadius: 0.42, tailRadius: 0.3, cowl: 0.86, roofFront: 0.12, roofRear: -1.42, deck: -1.86, tumble: 0.18 };
-const SUV: CarSpec = { length: 4.62, width: 1.9, height: 1.7, wheelRadius: 0.37, axleFront: 1.4, axleRear: -1.36, clearance: 0.27, beltFront: 0.88, belt: 1.09, beltRear: 1.1, noseRadius: 0.4, tailRadius: 0.3, cowl: 1.02, roofFront: 0.4, roofRear: -1.78, deck: -2.08, tumble: 0.15 };
+const SEDAN: CarSpec = { length: 4.66, width: 1.82, height: 1.44, wheelRadius: 0.33, axleFront: 1.41, axleRear: -1.32, clearance: 0.2, beltFront: 0.69, belt: 0.95, beltRear: 0.93, noseRadius: 0.44, tailRadius: 0.36, cowl: 0.98, roofFront: 0.2, roofRear: -0.92, deck: -1.62, tumble: 0.23 };
+const HATCH: CarSpec = { length: 4.12, width: 1.78, height: 1.49, wheelRadius: 0.32, axleFront: 1.22, axleRear: -1.3, clearance: 0.2, beltFront: 0.72, belt: 0.97, beltRear: 0.99, noseRadius: 0.42, tailRadius: 0.3, cowl: 0.86, roofFront: 0.12, roofRear: -1.42, deck: -1.86, tumble: 0.22 };
+const SUV: CarSpec = { length: 4.62, width: 1.9, height: 1.7, wheelRadius: 0.37, axleFront: 1.4, axleRear: -1.36, clearance: 0.27, beltFront: 0.88, belt: 1.09, beltRear: 1.1, noseRadius: 0.4, tailRadius: 0.3, cowl: 1.02, roofFront: 0.4, roofRear: -1.78, deck: -2.08, tumble: 0.18 };
 
 const ROUND = 2.4;
 function endRound(d: number, r: number): number {
@@ -83,7 +83,7 @@ function bodyShape(spec: CarSpec, grow = 0) {
   const sideX = (y: number): number => {
     const span = spec.belt - spec.clearance;
     const k = (y - (spec.clearance + 0.5 * span)) / (span * 0.6);
-    return 1 - 0.05 * k * k - 0.07 * smooth((spec.clearance + 0.15 - y) / 0.16);
+    return 1 - 0.07 * k * k - 0.07 * smooth((spec.clearance + 0.15 - y) / 0.16);
   };
   /** The ends lean back above and below the bumper line. */
   const lean = (z: number, y: number): number => {
@@ -230,8 +230,8 @@ function buildCar(spec: CarSpec): { paint: THREE.BufferGeometry; trim: THREE.Buf
     { h: 0.3, scale: 1, lift: 0 },
     { h: 0.6, scale: 1, lift: 0 },
     { h: 0.88, scale: 1, lift: 0 },
-    { h: 0.97, scale: 0.975, lift: 0 },
-    { h: 1, scale: 0.9, lift: 0 },
+    { h: 0.96, scale: 0.97, lift: 0 },
+    { h: 1, scale: 0.87, lift: 0 },
     { h: 1, scale: 0.55, lift: 0.014 },
     { h: 1, scale: 0.0, lift: 0.02 },
   ];
@@ -245,8 +245,8 @@ function buildCar(spec: CarSpec): { paint: THREE.BufferGeometry; trim: THREE.Buf
     const ring: [number, number, number][] = [];
     for (let m = 0; m < around; m++) {
       const t = (m / around) * Math.PI * 2;
-      const sx = Math.sign(Math.sin(t)) * Math.pow(Math.abs(Math.sin(t)), 2 / 4.2);
-      const sz = Math.sign(Math.cos(t)) * Math.pow(Math.abs(Math.cos(t)), 2 / 4.2);
+      const sx = Math.sign(Math.sin(t)) * Math.pow(Math.abs(Math.sin(t)), 2 / 3.3);
+      const sz = Math.sign(Math.cos(t)) * Math.pow(Math.abs(Math.cos(t)), 2 / 3.3);
       ring.push([width * sx * scale, y, centre + length * sz * scale]);
     }
     return ring;
@@ -390,9 +390,9 @@ function blobTexture(): THREE.DataTexture {
 }
 
 const PAINTS: readonly (readonly [number, number])[] = [
-  [0xdfdfda, 3],
+  [0xbdbdb8, 3],
   [0x0b0b0d, 3],
-  [0x9c9fa4, 3],
+  [0x868a90, 3],
   [0x4c4f54, 3],
   [0x1a2a44, 1.5],
   [0x741714, 1],
@@ -493,13 +493,13 @@ export function buildCars(look: CityLook, detail: THREE.MeshStandardMaterial): C
     }
   }
   // A few with their lights on: waiting at the stop lines and driving off into the sun.
-  parked.push({ x: -1.78, z: -14.6, yaw: 0, kind: 0, paint: 0x9c9fa4, lit: 1 });
+  parked.push({ x: -1.78, z: -14.6, yaw: 0, kind: 0, paint: 0x868a90, lit: 1 });
   parked.push({ x: 1.72, z: -37, yaw: Math.PI, kind: 2, paint: 0x0b0b0d, lit: 1 });
   parked.push({ x: 1.8, z: -66, yaw: Math.PI, kind: 1, paint: 0x741714, lit: 1 });
-  parked.push({ x: 14.8, z: -1.76, yaw: -Math.PI / 2, kind: 1, paint: 0xdfdfda, lit: 1 });
+  parked.push({ x: 14.8, z: -1.76, yaw: -Math.PI / 2, kind: 1, paint: 0xbdbdb8, lit: 1 });
   parked.push({ x: -31, z: -1.7, yaw: -Math.PI / 2, kind: 0, paint: 0x1a2a44, lit: 1 });
 
-  const paintMaterial = look.patch(new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.07 }), 1, { stageLights: 'none', key: 'paint' });
+  const paintMaterial = look.patch(new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.07 }), 0.7, { stageLights: 'none', key: 'paint', sun: 0.55 });
   const blob = blobTexture();
   const blobMaterial = new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: blob, transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const blobGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);

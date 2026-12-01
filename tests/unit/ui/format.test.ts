@@ -7,7 +7,7 @@ describe('formatValue', () => {
     expect(formatValue(1.2, DANCER_FIELDS.scale)).toBe('1.20×');
     expect(formatValue(35, DANCER_FIELDS.rotation)).toBe('35°');
     expect(formatValue(1.25, SCENE_FIELDS.cameraLoopHeight)).toBe('1.3 m');
-    expect(formatValue(240, SCENE_FIELDS.strobeBpm)).toBe('240 bpm');
+    expect(formatValue(24, SCENE_FIELDS.cameraLoopPeriod)).toBe('24 s');
     expect(formatValue(0.5, DANCER_FIELDS.offset)).toBe('0.50');
   });
   it('writes negatives with a real minus and never shows -0', () => {
@@ -33,7 +33,7 @@ describe('parseValue', () => {
   it('clamps and snaps to the step', () => {
     expect(parseValue('99', x)).toBe(6);
     expect(parseValue('1.234', x)).toBe(1.23);
-    expect(parseValue('12.34', SCENE_FIELDS.strobeBpm)).toBe(30);
+    expect(parseValue('2.34', SCENE_FIELDS.cameraLoopPeriod)).toBe(4);
     expect(parseValue('3.33', DANCER_FIELDS.warpWaves)).toBe(3.3);
   });
   it('returns null without a number', () => {

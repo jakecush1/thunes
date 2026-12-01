@@ -1,5 +1,5 @@
 /**
- * Cards (.card-grid > .card) for pickers and libraries, an upload card, and
+ * Cards (.card-grid > .card) for pickers and libraries, and
  * thumbnails that fall back to a glyph while an image loads or when it is blank.
  */
 import { createScope, h, icon } from '../dom';
@@ -114,23 +114,6 @@ export function createCard(options: CardOptions): CardHandle {
   };
 }
 
-/** The dashed "add your own" card that opens a file chooser or an upload flow. */
-export function createUploadCard(options: { title: string; meta?: string; icon?: IconName; onClick: () => void }): {
-  el: HTMLButtonElement;
-  destroy(): void;
-} {
-  const scope = createScope();
-  const el = h(
-    'button',
-    { class: 'card card--upload', attrs: { type: 'button' } },
-    h('span', { class: 'card__badge', attrs: { 'aria-hidden': 'true' } }, icon(options.icon ?? 'upload')),
-    h('span', { class: 'card__title', text: options.title }),
-    options.meta ? h('span', { class: 'card__meta', text: options.meta }) : null,
-  );
-  scope.on(el, 'click', options.onClick);
-  return { el, destroy: () => scope.dispose() };
-}
-
 // ──────────────────────────────────────────────────────────── Card grid ──
 
 export interface CardGridOptions<T> {
@@ -141,8 +124,6 @@ export interface CardGridOptions<T> {
   render: (item: T) => Omit<CardOptions, 'selected' | 'onClick'>;
   selected?: string | null;
   onSelect: (item: T) => void;
-  /** Optional leading upload card. */
-  upload?: { title: string; meta?: string; onClick: () => void };
   /** Text shown when there are no items. */
   empty?: string;
   /** Minimum card width (CSS length) for the auto-fill grid. */
@@ -164,7 +145,6 @@ export function createCardGrid<T>(options: CardGridOptions<T>): CardGridHandle<T
     attrs: { role: 'group', 'aria-label': options.label },
     style: options.minWidth ? { '--card-min': options.minWidth } : {},
   });
-  const upload = options.upload ? createUploadCard(options.upload) : null;
   let cards: { key: string; card: CardHandle }[] = [];
   let selected = options.selected ?? null;
   const emptyNote = h('p', { class: 'card-grid__empty', text: options.empty ?? 'Nothing here yet.' });
@@ -177,7 +157,7 @@ export function createCardGrid<T>(options: CardGridOptions<T>): CardGridHandle<T
       const card = createCard({ ...options.render(item), selected: key === selected, onClick: () => options.onSelect(item) });
       return { key, card };
     });
-    el.replaceChildren(...(upload ? [upload.el] : []), ...cards.map((c) => c.card.el), ...(items.length === 0 && !upload ? [emptyNote] : []));
+    el.replaceChildren(...cards.map((c) => c.card.el), ...(items.length === 0 ? [emptyNote] : []));
   };
   update(options.items);
   return {
@@ -189,7 +169,6 @@ export function createCardGrid<T>(options: CardGridOptions<T>): CardGridHandle<T
     },
     destroy() {
       for (const { card } of cards) card.destroy();
-      upload?.destroy();
     },
   };
 }

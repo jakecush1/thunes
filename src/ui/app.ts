@@ -14,7 +14,7 @@
  *     .toast-stack
  *     .viewonly                    compact bar for shared scenes
  *     button.ui-restore            "Show controls" while hidden
- *     .ui-overlay                  uploads drop target; modals attach to .ui-root
+ *     .ui-overlay                  layer for full-window overlays; modals attach to .ui-root
  *     .splash                      enter screen
  */
 import './styles/fonts.css';
@@ -38,7 +38,6 @@ import { mountPicker } from './panels/picker';
 import { mountSaveDialog } from './panels/saveDialog';
 import { mountScene } from './panels/scene';
 import { mountShareDialog } from './panels/shareDialog';
-import { mountUploads } from './panels/uploads';
 import { createAboutDialog } from './shell/about';
 import { createDock } from './shell/dock';
 import { installShortcuts } from './shell/keyboard';
@@ -148,7 +147,6 @@ export function mountUi(root: HTMLElement, services: AppServices): () => void {
   libraryDialog = mount('library', () => mountLibraryDialog(ctx, overlay));
   shareDialog = mount('share', () => mountShareDialog(ctx, overlay));
   aboutDialog = mount('about', () => createAboutDialog(ctx));
-  mount('uploads', () => mountUploads(ctx, overlay));
   scope.add(() => {
     for (const panel of panels.reverse()) {
       try {

@@ -1,6 +1,6 @@
 /**
  * The stage is a small composition root over "systems". A system owns one
- * concern (environment, strobe, dancers, pointer interaction, camera loop…),
+ * concern (environment, places, dancers, pointer interaction, camera loop…),
  * receives the shared StageContext when it is created and takes part in the
  * frame through the optional hooks below.
  */
@@ -19,6 +19,8 @@ export interface StageSystem {
   sync?(state: AppState, previous: AppState | null): void;
   /** Called once per rendered frame, before the scene is drawn. Must not allocate. */
   update?(frame: FrameContext): void;
+  /** Settles when the system shows what the store currently asks for (scenery that is still being built counts as not ready). */
+  ready?(): Promise<void>;
   /** Called right before a capture render: hide gizmos, overlays and anything that must not appear in pictures. */
   beforeCapture?(): void;
   /** Called right after a capture render: undo beforeCapture. */

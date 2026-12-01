@@ -4,7 +4,7 @@
  *   const stage = createStage({ container, store, registry, audio }, { systems: [createDancerSystem] });
  *   stage.start();
  *
- * Built-in systems (CORE_SYSTEMS) draw the environment and the strobe; further
+ * The built-in system (CORE_SYSTEMS) draws the environment: sky, floor, lights and places; further
  * systems (dancers, pointer interaction, camera loop…) are plugged in through
  * `options.systems` or `stage.addSystem()`.
  */
@@ -12,13 +12,11 @@ import * as THREE from 'three';
 import { CAMERA_LIMITS } from '../config';
 import type { AppState, CameraPose, CaptureOptions, Stage, StageDebugInfo, StageDeps } from '../types';
 import { createEnvironmentSystem } from './environment';
-import { createPlacesSystem } from './places';
 import { bufferSize, qualitySettings } from './quality';
-import { createStrobeSystem } from './strobe';
 import type { FrameContext, StageContext, StageSystem, StageSystemFactory } from './system';
 
 /** The systems every stage has, in update order. */
-export const CORE_SYSTEMS: readonly StageSystemFactory[] = [createEnvironmentSystem, createPlacesSystem, createStrobeSystem];
+export const CORE_SYSTEMS: readonly StageSystemFactory[] = [createEnvironmentSystem];
 
 export interface StageOptions {
   /** Extra systems, created after the core systems in the given order. */
@@ -99,9 +97,6 @@ export function createStage(deps: StageDeps, options: StageOptions = {}): StageH
     if (!previous || state.camera !== previous.camera) {
       applyPose(camera, state.camera);
       cameraTarget.set(state.camera.target[0], state.camera.target[1], state.camera.target[2]);
-    }
-    if (!previous || state.scene.exposure !== previous.scene.exposure) {
-      renderer.toneMappingExposure = state.scene.exposure;
     }
     if (!previous || state.ui.quality !== previous.ui.quality) resize();
   }
@@ -242,6 +237,9 @@ export function createStage(deps: StageDeps, options: StageOptions = {}): StageH
       };
     },
     capture,
+    backdropReady() {
+      return Promise.all(systems.map((system) => system.ready?.())).then(() => undefined);
+    },
     resync() {
       for (let i = 0; i < systems.length; i++) systems[i]!.resync?.();
     },

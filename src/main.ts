@@ -35,7 +35,7 @@ async function boot(): Promise<void> {
   const prefs = loadPrefs();
   const store = createStore({
     initial: {
-      ui: { ...UI_DEFAULTS, mode: prefs.mode, quality: prefs.quality },
+      ui: { ...UI_DEFAULTS, quality: prefs.quality },
       audio: { ...AUDIO_DEFAULTS, volume: prefs.volume, muted: prefs.muted },
     },
   });
@@ -48,10 +48,16 @@ async function boot(): Promise<void> {
   } catch (error) {
     shareError = error instanceof Error ? error.message : String(error);
   }
-  store.loadDocument(shared ?? starterDocument(window.innerHeight > window.innerWidth * 1.2));
+  const registry = createAppRegistry();
+  store.loadDocument(
+    shared ??
+      starterDocument({
+        portrait: window.innerHeight > window.innerWidth * 1.2,
+        has: (kind, id) => (kind === 'song' ? registry.getSong(id) : registry.getCharacter(id)) !== undefined,
+      }),
+  );
   if (shared) store.updateUi({ viewOnly: true });
 
-  const registry = createAppRegistry();
   const audio = createAudioEngine(registry);
   const stage = createStage(
     { container: stageHost, store, registry, audio },
@@ -68,9 +74,7 @@ async function boot(): Promise<void> {
         savePrefs({ volume: state.audio.volume, muted: state.audio.muted });
       }
     }
-    if (state.ui.mode !== previous.ui.mode || state.ui.quality !== previous.ui.quality) {
-      savePrefs({ mode: state.ui.mode, quality: state.ui.quality });
-    }
+    if (state.ui.quality !== previous.ui.quality) savePrefs({ quality: state.ui.quality });
   });
 
   const services: AppServices = {

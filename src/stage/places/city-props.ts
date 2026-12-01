@@ -125,7 +125,7 @@ export function buildProps(detail: THREE.MeshStandardMaterial, masts: readonly {
     rotation.setFromAxisAngle(up, spot.yaw);
     matrix.compose(position.set(spot.x, KERB, spot.z), rotation, scale);
     lamps.setMatrixAt(i, matrix);
-    halos.push({ x: spot.x + Math.cos(spot.yaw) * 1.85, y: KERB + 7.44, z: spot.z - Math.sin(spot.yaw) * 1.85, size: 2.3, color: [1.0, 0.72, 0.4] });
+    halos.push({ x: spot.x + Math.cos(spot.yaw) * 1.85, y: KERB + 7.44, z: spot.z - Math.sin(spot.yaw) * 1.85, size: 1.7, color: [0.85, 0.6, 0.33] });
   });
   lamps.instanceMatrix.needsUpdate = true;
   lamps.frustumCulled = false;
@@ -138,7 +138,7 @@ export function buildProps(detail: THREE.MeshStandardMaterial, masts: readonly {
   const head = (lamp: Lamp, x: number, y: number, z: number, yaw: number): void => {
     fixed.append(heads[lamp], x, y, z, yaw);
     const lensY = lamp === 'red' ? 0.79 : lamp === 'amber' ? 0.48 : 0.17;
-    halos.push({ x: x + Math.sin(yaw) * 0.2, y: y + lensY, z: z + Math.cos(yaw) * 0.2, size: 0.95, color: LAMP_COLORS[lamp] });
+    halos.push({ x: x + Math.sin(yaw) * 0.2, y: y + lensY, z: z + Math.cos(yaw) * 0.2, size: 0.62, color: LAMP_COLORS[lamp] });
   };
   const pole = (x: number, z: number, height: number): void => {
     fixed.tint(...DARK).surface(0.45, 0.7, 0);

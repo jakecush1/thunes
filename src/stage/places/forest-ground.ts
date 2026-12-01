@@ -289,11 +289,11 @@ export function createGroundMaterial(textures: ForestTextures, maps: LightMaps):
         float gFloor = smoothstep( 0.3, 0.62, gCover + ( gPatch.g - 0.5 ) * 0.5 );
         // Fine detail from the photograph, large-scale light and dark from the same photograph
         // sampled much bigger (and turned): the tiling never lines up into a pattern.
-        vec3 gGrass = texture2D( uGrassMap, gp * 0.61 ).rgb * mix( 1.0, dot( texture2D( uGrassMap, gq * 0.139 ).rgb, vec3( 0.3, 0.6, 0.1 ) ) / 0.135, 0.6 );
+        vec3 gGrass = texture2D( uGrassMap, gp * 0.8 ).rgb * mix( 1.0, dot( texture2D( uGrassMap, gq * 0.139 ).rgb, vec3( 0.3, 0.6, 0.1 ) ) / 0.135, 0.6 );
         vec3 gSoil = texture2D( uFloorMap, gq * 0.33 ).rgb * mix( 1.0, dot( texture2D( uFloorMap, gp * 0.079 ).rgb, vec3( 0.3, 0.6, 0.1 ) ) / 0.28, 0.6 );
         // Slow drifts of colour and half-metre mottling: lusher and drier patches, clover, thin spots.
         float gMottle = texture2D( uNoise, gp * 0.41 + 0.7 ).r;
-        gGrass *= mix( vec3( 0.44, 0.74, 0.38 ), vec3( 0.78, 1.04, 0.6 ), gSlow.g ) * ( 0.8 + 0.4 * gMottle );
+        gGrass *= mix( vec3( 0.42, 0.76, 0.36 ), vec3( 0.72, 1.06, 0.56 ), gSlow.g ) * ( 0.8 + 0.4 * gMottle );
         gGrass = mix( gGrass, gGrass * vec3( 1.2, 1.08, 0.74 ), smoothstep( 0.56, 0.8, gPatch.b ) * 0.25 );
         gSoil *= mix( vec3( 0.42, 0.45, 0.36 ), vec3( 0.74, 0.74, 0.6 ), gSlow.b ) * ( 0.84 + 0.3 * gMottle );
         diffuseColor.rgb *= mix( gGrass, gSoil, gFloor );
@@ -308,7 +308,7 @@ export function createGroundMaterial(textures: ForestTextures, maps: LightMaps):
       )
       .replace(
         '#include <normal_fragment_maps>',
-        `vec3 gBump = mix( texture2D( uGrassNormal, gp * 0.57 ).xyz, texture2D( uFloorNormal, gq * 0.31 ).xyz, gFloor ) * 2.0 - 1.0;
+        `vec3 gBump = mix( texture2D( uGrassNormal, gp * 0.8 ).xyz, texture2D( uFloorNormal, gq * 0.33 ).xyz, gFloor ) * 2.0 - 1.0;
         float gBumpScale = 1.2 * ( 1.0 - smoothstep( 10.0, 38.0, gDist ) );
         normal = normalize( ( viewMatrix * vec4( normalize( vForestNormal + vec3( gBump.x, 0.0, -gBump.y ) * gBumpScale ), 0.0 ) ).xyz );`,
       )
@@ -436,8 +436,8 @@ function bladeMesh(geometry: THREE.BufferGeometry, material: THREE.Material, bla
   const rotation = new THREE.Quaternion();
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
   const color = new THREE.Color();
-  const lush = new THREE.Color().setRGB(0.33, 0.5, 0.16, THREE.SRGBColorSpace);
-  const olive = new THREE.Color().setRGB(0.5, 0.6, 0.24, THREE.SRGBColorSpace);
+  const lush = new THREE.Color().setRGB(0.35, 0.5, 0.17, THREE.SRGBColorSpace);
+  const olive = new THREE.Color().setRGB(0.52, 0.58, 0.25, THREE.SRGBColorSpace);
   const straw = new THREE.Color().setRGB(0.7, 0.66, 0.36, THREE.SRGBColorSpace);
   for (let i = 0; i < count; i++) {
     const o = i * BLADE_FIELDS;
@@ -488,6 +488,13 @@ export function buildGrass(options: GrassOptions): THREE.InstancedMesh[] {
     add(lawn, Math.sin(angle) * r, Math.cos(angle) * r, (0.05 + rng() * 0.07) * (1 + longer * 1.7), 0.013 + rng() * 0.011 + longer * 0.006, rng());
   }
 
+  // The stage itself gets the thickest turf: it is what close-ups of the dancers look at.
+  for (let i = 0; i < 12000; i++) {
+    const r = Math.sqrt(rng()) * 6.8;
+    const angle = rng() * Math.PI * 2;
+    add(lawn, Math.sin(angle) * r, Math.cos(angle) * r, 0.045 + rng() * 0.06, 0.012 + rng() * 0.01, rng());
+  }
+
   // Longer, thinner grass carries on from the lawn into the open ground, most of all toward the default camera.
   const rough = (x: number, z: number, density: number) => {
     const r = Math.hypot(x, z);
@@ -498,12 +505,13 @@ export function buildGrass(options: GrassOptions): THREE.InstancedMesh[] {
   };
   for (let i = 0; i < 11000; i++) {
     const z = 6 + Math.pow(rng(), 1.5) * 24;
-    rough((rng() * 2 - 1) * (3.5 + (z - 2) * 0.6), z, 1 - (z - 6) / 40);
+    // Thickest along the middle, feathering out past the edges of the corridor.
+    rough((rng() + rng() - 1) * (3.5 + (z - 2) * 0.6) * 1.35, z, 1 - (z - 6) / 40);
   }
-  for (let i = 0; i < 9000; i++) {
-    const r = 8 + Math.pow(rng(), 1.5) * 9;
+  for (let i = 0; i < 14000; i++) {
+    const r = 8 + Math.pow(rng(), 1.4) * 10;
     const angle = rng() * Math.PI * 2;
-    rough(Math.sin(angle) * r, Math.cos(angle) * r, 1 - (r - 8) / 14);
+    rough(Math.sin(angle) * r, Math.cos(angle) * r, 1 - (r - 8) / 16);
   }
 
   // Tufts: clumps of long grass, thinning under the trees and with distance.

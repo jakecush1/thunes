@@ -2,24 +2,24 @@
  * Music drawer (bottom of the left column; a bottom sheet on phones).
  *
  * Collapsed: a pill with live level bars, the song title, its status and a
- * mute button. Expanded: the song list (built-ins, library files, uploads,
- * and "No music"), volume, mute, beat sync, and a dropzone for your own music.
+ * mute button. Expanded: volume, mute, beat sync and the songs in two tabs:
+ * the band's own recordings grouped by album (the files in
+ * public/assets/music), and the synthesised tracks that are generated in
+ * code. "No music" sits under both.
  * Mock section: "Music drawer" (.drawer.music).
  */
 import './music.css';
-import { AUDIO_FIELDS } from '../../config';
-import { MUSIC_EXTENSIONS } from '../../assets/formats';
+import { AUDIO_FIELDS, BAND } from '../../config';
 import type { AudioStatus, SongDef } from '../../types';
 import { createIconButton } from '../components/button';
 import { createToggle } from '../components/choice';
 import { createDrawer } from '../components/drawer';
-import { createDropzone } from '../components/dropzone';
 import { createSlider } from '../components/slider';
-import type { IconButtonHandle } from '../components/button';
+import { createTabs } from '../components/tabs';
 import type { PanelHandle, UiContext } from '../context';
-import { createScope, h, icon } from '../dom';
-import { formatBpm, formatDuration, LEVEL_STEPS, levelBarHeights, levelStep, musicSummary, songVibe } from './music/model';
-import { addFilesWithToasts } from './uploads/add';
+import { createScope, externalLink, h, icon } from '../dom';
+import { formatBpm, formatDuration, groupByAlbum, LEVEL_STEPS, levelBarHeights, levelStep, musicSummary, songVibe, tabOf } from './music/model';
+import type { MusicTab } from './music/model';
 
 /** Precomputed scaleY strings, so the animation loop never builds strings. */
 const LEVEL_VALUES: readonly string[] = Array.from({ length: LEVEL_STEPS + 1 }, (_, i) => (i / LEVEL_STEPS).toFixed(3));
@@ -31,7 +31,6 @@ interface TrackRow {
   li: HTMLLIElement;
   button: HTMLButtonElement;
   state: HTMLElement;
-  remove: IconButtonHandle | null;
 }
 
 export function mountMusic(ctx: UiContext, host: HTMLElement): PanelHandle {
@@ -83,24 +82,29 @@ export function mountMusic(ctx: UiContext, host: HTMLElement): PanelHandle {
     onChange: (checked) => store.updateAudio({ beatSync: checked }),
   });
 
-  // ── Track list ──
-  const tracksNote = h('span', { class: 'section__note' });
-  const list = h('ul', { class: 'track-list', attrs: { 'aria-label': 'Tracks' } });
+  // ── Tracks: one tab for the band's songs, one for the synth tracks ──
+  const tabs = createTabs<MusicTab>({
+    label: 'Music',
+    value: 'band',
+    className: 'music__tabs',
+    tabs: [
+      { id: 'band', label: BAND.name },
+      { id: 'synth', label: 'Synth' },
+    ],
+  });
+  const noneList = h('ul', { class: 'track-list music__none', attrs: { 'aria-label': 'No music' } });
   const status = h('p', { class: 'music__status', attrs: { role: 'status', 'aria-live': 'polite' } });
   status.hidden = true;
-  const dropzone = createDropzone({
-    title: 'Add your own music',
-    text: 'Drop an MP3, WAV or OGG here, or browse. It stays on this device.',
-    accept: [...MUSIC_EXTENSIONS.map((e) => `.${e}`), 'audio/*'].join(','),
-    icon: 'upload',
-    className: 'music__drop',
-    onFiles: (files) => void addFilesWithToasts(ctx, files, { playFirstSong: true }),
-  });
+  const bandcamp = h(
+    'p',
+    { class: 'music__credit' },
+    `Recorded by ${BAND.name}. Hear the albums in full on `,
+    externalLink(BAND.bandcamp, `${BAND.name} on Bandcamp`, 'Bandcamp', icon('external', 'sm')),
+  );
 
   drawer.body.append(
     h('div', { class: 'music__controls' }, volume.el, beatSync.el),
-    h('section', { class: 'section music__tracks' }, h('div', { class: 'section__head' }, h('h3', { class: 'section__title', text: 'Tracks' }), tracksNote), list, status),
-    dropzone.el,
+    h('section', { class: 'section music__tracks' }, tabs.el, tabs.panels.band, tabs.panels.synth, noneList, status),
   );
 
   let rows: TrackRow[] = [];
@@ -111,29 +115,11 @@ export function mountMusic(ctx: UiContext, host: HTMLElement): PanelHandle {
     store.updateAudio({ songId: id });
   };
 
-  const removeSong = async (song: SongDef) => {
-    const ok = await ctx.confirm({
-      title: `Remove “${song.title}”?`,
-      message: 'It is deleted from this device. Scenes that use it will play no music instead.',
-      confirmLabel: 'Remove',
-      danger: true,
-    });
-    if (!ok) return;
-    // Stop using it first, so nothing tries to play a song that is being deleted.
-    if (store.getState().audio.songId === song.id) store.updateAudio({ songId: null });
-    try {
-      await registry.removeUpload(song.id);
-      ctx.toast(`Removed “${song.title}”`, { kind: 'ok' });
-    } catch (error) {
-      ctx.toast(`Could not remove it: ${error instanceof Error ? error.message : String(error)}`, { kind: 'error' });
-    }
-  };
-
-  const buildRow = (song: SongDef | null): TrackRow => {
+  /** One row. `vibe` is the row's second line ('' for none). */
+  const buildRow = (song: SongDef | null, vibe: string): TrackRow => {
     const id = song?.id ?? null;
     const state = h('span', { class: 'track__state', attrs: { 'aria-hidden': 'true' } });
     const title = song?.title ?? 'No music';
-    const vibe = song ? songVibe(song) : 'Silence · the beat keeps going';
     const bpm = song ? formatBpm(song.bpm) : '';
     const time = song ? formatDuration(song.duration) : '';
     const button = h(
@@ -146,33 +132,48 @@ export function mountMusic(ctx: UiContext, host: HTMLElement): PanelHandle {
     );
     if (!bpm) button.querySelector('.track__bpm')?.classList.add('is-empty');
     rowScope.on(button, 'click', () => chooseSong(id));
-    let remove: IconButtonHandle | null = null;
-    if (song && song.source === 'upload') {
-      remove = createIconButton({
-        icon: 'trash',
-        label: `Remove ${song.title}`,
-        tip: false,
-        variant: 'ghost',
-        size: 'sm',
-        className: 'music__remove',
-        onClick: () => void removeSong(song),
-      });
-    }
-    const li = h('li', { class: ['music__item', remove && 'has-remove'] }, button, remove?.el ?? null);
-    return { id, li, button, state, remove };
+    const li = h('li', { class: 'music__item' }, button);
+    return { id, li, button, state };
+  };
+
+  const trackList = (label: string, items: TrackRow[]) => h('ul', { class: 'track-list', attrs: { 'aria-label': label } }, ...items.map((r) => r.li));
+
+  /** Show the tab the current song is listed under. */
+  const showTabOfCurrent = () => {
+    const { songId } = store.getState().audio;
+    const song = songId ? registry.getSong(songId) : undefined;
+    if (song && !tabs.el.hidden) tabs.select(tabOf(song));
   };
 
   const renderList = () => {
-    for (const row of rows) row.remove?.destroy();
     rowScope.dispose();
     rowScope = createScope();
+    rows = [];
+    const add = (row: TrackRow): TrackRow => {
+      rows.push(row);
+      return row;
+    };
     const songs = registry.listSongs();
-    rows = [...songs.map((s) => buildRow(s)), buildRow(null)];
-    list.replaceChildren(...rows.map((r) => r.li));
-    const builtin = songs.filter((s) => s.source === 'builtin').length;
-    const library = songs.filter((s) => s.source === 'library').length;
-    const yours = songs.filter((s) => s.source === 'upload').length;
-    tracksNote.textContent = [`${builtin} built in`, library ? `${library} in the library` : '', yours ? `${yours} yours` : ''].filter(Boolean).join(' · ');
+    const band = songs.filter((s) => tabOf(s) === 'band');
+    const synth = songs.filter((s) => tabOf(s) === 'synth');
+
+    const bandNodes: Node[] = [];
+    for (const group of groupByAlbum(band)) {
+      const label = group.album || 'More songs';
+      bandNodes.push(
+        h('h4', { class: 'subhead music__album' }, h('span', { text: label }), group.year !== undefined ? h('span', { class: 'music__year', text: String(group.year) }) : null),
+        trackList(label, group.songs.map((s) => add(buildRow(s, s.vibe ?? '')))),
+      );
+    }
+    tabs.panels.band.replaceChildren(...bandNodes, bandcamp);
+    tabs.panels.synth.replaceChildren(trackList('Synth tracks', synth.map((s) => add(buildRow(s, s.vibe ?? '')))));
+    noneList.replaceChildren(add(buildRow(null, 'Silence · the beat keeps going')).li);
+
+    tabs.setCount('band', band.length);
+    tabs.setCount('synth', synth.length);
+    // With nothing from the band in the library there is only one list: no tabs needed.
+    tabs.el.hidden = band.length === 0;
+    if (band.length === 0) tabs.select('synth');
     renderState();
   };
 
@@ -284,7 +285,11 @@ export function mountMusic(ctx: UiContext, host: HTMLElement): PanelHandle {
   scope.add(
     ctx.watch(
       (s) => s.audio,
-      () => renderState(),
+      (next, previous) => {
+        // A song chosen from outside the drawer (a loaded or shared scene) brings its tab forward.
+        if (next.songId !== previous?.songId) showTabOfCurrent();
+        renderState();
+      },
       { immediate: false },
     ),
   );
@@ -296,13 +301,13 @@ export function mountMusic(ctx: UiContext, host: HTMLElement): PanelHandle {
     ),
   );
   renderList();
+  showTabOfCurrent();
 
   return {
     destroy() {
       scope.dispose();
-      for (const row of rows) row.remove?.destroy();
       rowScope.dispose();
-      for (const c of [pillMute, volumeMute, volume, beatSync, dropzone]) c.destroy();
+      for (const c of [pillMute, volumeMute, volume, beatSync, tabs]) c.destroy();
       drawer.destroy();
       drawer.el.remove();
     },

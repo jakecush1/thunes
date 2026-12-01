@@ -1,7 +1,6 @@
 /**
  * Share dialog: a link that opens this scene (in view-only mode until the
- * visitor remixes it), with a Copy button, the link's length, and a warning
- * when the scene uses uploads that exist only on this device.
+ * visitor remixes it), with a Copy button and the link's length.
  */
 import './shareDialog.css';
 import { buildShareUrl } from '../../core/serialize';
@@ -9,11 +8,11 @@ import { createButton } from '../components/button';
 import { createTextField } from '../components/choice';
 import { createModal } from '../components/modal';
 import type { DialogHandle, UiContext } from '../context';
-import { createScope, h, icon } from '../dom';
-import { describeLinkLength, findUploadedAssets, hasUploads, uploadWarning } from './shareDialog/assets';
+import { createScope, h } from '../dom';
+import { describeLinkLength } from './shareDialog/link';
 
 export function mountShareDialog(ctx: UiContext, _host: HTMLElement): DialogHandle {
-  const { store, registry } = ctx.services;
+  const { store } = ctx.services;
   const scope = createScope();
   const modal = createModal({ title: 'Share this scene', size: 'md', className: 'share-dialog' });
 
@@ -21,9 +20,6 @@ export function mountShareDialog(ctx: UiContext, _host: HTMLElement): DialogHand
   const copy = createButton({ label: 'Copy', icon: 'link', variant: 'primary', className: 'share-dialog__copy', onClick: () => void copyLink() });
   const length = h('p', { class: 'share-dialog__length' });
   const copied = h('p', { class: 'share-dialog__status', attrs: { role: 'status', 'aria-live': 'polite' } });
-  const warningText = h('span');
-  const warning = h('p', { class: 'callout share-dialog__warning', attrs: { role: 'note' } }, icon('warn', 'sm'), warningText);
-  warning.hidden = true;
   const errorText = h('p', { class: 'share-dialog__error', attrs: { role: 'alert' } });
   errorText.hidden = true;
 
@@ -31,10 +27,9 @@ export function mountShareDialog(ctx: UiContext, _host: HTMLElement): DialogHand
     h('p', { class: 'modal__text', text: 'Anyone with this link sees your stage exactly as it is now: dancers, moves, scene and song. They can watch it, or remix it into their own.' }),
     h('div', { class: 'share-dialog__row' }, linkField.el, copy.el),
     h('div', { class: 'share-dialog__meta' }, length, copied),
-    warning,
     errorText,
   );
-  modal.hint.textContent = 'The scene lives in the link itself; nothing is uploaded.';
+  modal.hint.textContent = 'The scene lives in the link itself; nothing is sent to a server.';
   const done = createButton({ label: 'Done', variant: 'ghost', onClick: () => modal.close() });
   modal.actions.append(done.el);
 
@@ -86,15 +81,6 @@ export function mountShareDialog(ctx: UiContext, _host: HTMLElement): DialogHand
     length.textContent = '';
     errorText.hidden = true;
     const doc = store.getDocument();
-    const refs = findUploadedAssets(doc);
-    warning.hidden = !hasUploads(refs);
-    if (!warning.hidden) {
-      warningText.textContent = uploadWarning({
-        characters: refs.characters.map((id) => registry.getCharacter(id)?.name ?? 'a missing character'),
-        dances: refs.dances.map((id) => registry.getDance(id)?.name ?? 'a missing dance'),
-        songs: refs.songs.map((id) => registry.getSong(id)?.title ?? 'a missing song'),
-      });
-    }
     try {
       const built = await buildShareUrl(doc, location.href);
       if (mine !== token) return;

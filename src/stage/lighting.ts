@@ -1,7 +1,7 @@
 /**
  * The light rig: hemisphere fill, a shadow-casting key light and a coloured
- * rim light, tinted per background preset and scaled by scene.brightness, plus
- * a code-generated environment map for reflections and the fog mapping.
+ * rim light, tinted per backdrop preset, plus a code-generated environment map
+ * for reflections and the stage's fixed haze.
  */
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -17,14 +17,8 @@ const KEY_DISTANCE = 24;
 /** Where the rim light sits (behind and well to the right, so it catches the dancers' edges as seen from the front). Unit vector. */
 const RIM_DIRECTION = new THREE.Vector3(6.5, 4.5, -5.5).normalize();
 
-/**
- * Exponential-squared fog density (per metre) for the scene.fog slider.
- * 0 → 0 (clear); 0.2 → a faint depth cue; 1 → dancers 8 m away are mostly haze.
- */
-export function fogDensity(fog: number): number {
-  const f = Math.min(1, Math.max(0, Number.isFinite(fog) ? fog : 0));
-  return 0.15 * Math.pow(f, 1.5);
-}
+/** Exponential-squared fog density (per metre): a faint depth cue, the same on every backdrop. */
+export const FOG_DENSITY = 0.0134;
 
 /**
  * How much (0..1) the fog hides the backdrop, treating it as `distance` metres away.
@@ -32,14 +26,6 @@ export function fogDensity(fog: number): number {
 export function fogVeil(density: number, distance = 25): number {
   const x = density * distance;
   return 1 - Math.exp(-x * x);
-}
-
-/**
- * Display-space gain for the un-tone-mapped graphic layers (backdrop, floor
- * pattern, fog colour) so they follow the exposure slider: 1 at exposure 1.
- */
-export function exposureGain(exposure: number): number {
-  return Math.pow(Math.max(0, exposure), 1 / 2.2);
 }
 
 /**
@@ -60,8 +46,8 @@ export interface LightRig {
   readonly key: THREE.DirectionalLight;
   readonly rim: THREE.DirectionalLight;
   readonly fill: THREE.HemisphereLight;
-  /** Tint and intensities. `brightness` multiplies every light. */
-  setLook(preset: BackgroundPreset, brightness: number): void;
+  /** Tint and intensities. */
+  setLook(preset: BackgroundPreset): void;
   /** Turn the key light's shadows on/off and (re)size the shadow map (texels per edge). */
   setShadows(enabled: boolean, mapSize: number): void;
   dispose(): void;
@@ -103,16 +89,15 @@ export function createLightRig(): LightRig {
     key,
     rim,
     fill,
-    setLook(preset, brightness) {
+    setLook(preset) {
       const hints = preset.light;
-      const b = Math.max(0, brightness);
       key.color.set(hints.key);
-      key.intensity = hints.keyIntensity * b;
+      key.intensity = hints.keyIntensity;
       fill.color.set(hints.fill);
       fill.groundColor.set(hints.bounce);
-      fill.intensity = hints.fillIntensity * b;
+      fill.intensity = hints.fillIntensity;
       rim.color.set(hints.rim);
-      rim.intensity = hints.rimIntensity * b;
+      rim.intensity = hints.rimIntensity;
     },
     setShadows(enabled, mapSize) {
       key.castShadow = enabled;

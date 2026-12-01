@@ -1,5 +1,5 @@
-// Stage environment checks: every background and floor style renders, capture,
-// resize, quality switching, strobe safety, context loss, dispose.
+// Stage environment checks: every backdrop renders, places are preloaded and
+// swapped in whole, capture, resize, quality switching, context loss, dispose.
 // Also writes contact sheets to .e2e/stage/ for visual review.
 // Usage: node scripts/e2e/stage.mjs [--sheets] (only build the contact sheets)
 import fs from 'node:fs/promises';
@@ -46,23 +46,11 @@ async function buildSheets(page) {
   const presets = await page.evaluate(() => globalThis.__thunes.presets);
   const backgroundTiles = [
     ...presets.map((p) => ({ label: `${p.id} · ${p.name}`, scene: { background: p.id } })),
-    { label: 'custom #2f6b3a', scene: { background: 'custom', backgroundColor: '#2f6b3a' } },
-    { label: 'unknown id → club', scene: { background: 'no-such-preset' } },
+    { label: 'unknown id → lastlight', scene: { background: 'no-such-preset' } },
   ];
   await saveDataUrl(
     'sheet-backgrounds',
-    await page.evaluate((tiles) => globalThis.__thunes.sheet(tiles, { columns: 4, width: 480, height: 300, base: { floorStyle: 'grid' } }), backgroundTiles),
-  );
-
-  const floorTiles = [];
-  for (const background of ['club', 'bubblegum', 'white', 'black']) {
-    for (const floorStyle of ['grid', 'checker', 'tiles', 'none', 'grass', 'concrete', 'dirt', 'sand']) {
-      floorTiles.push({ label: `${background} / ${floorStyle}`, scene: { background, floorStyle } });
-    }
-  }
-  await saveDataUrl(
-    'sheet-floors',
-    await page.evaluate((tiles) => globalThis.__thunes.sheet(tiles, { columns: 4, width: 480, height: 300 }), floorTiles),
+    await page.evaluate((tiles) => globalThis.__thunes.sheet(tiles, { columns: 3, width: 480, height: 300 }), backgroundTiles),
   );
 
   const low = { position: [0, 0.6, 10], target: [0, 0.9, 0] };
@@ -70,22 +58,14 @@ async function buildSheets(page) {
   const wide = { position: [0, 5, 30], target: [0, 1, 0] };
   const close = { position: [1.2, 1.5, 3.2], target: [0.6, 0.9, 0] };
   const extraTiles = [
-    { label: 'club low horizon', scene: { background: 'club' }, camera: low },
-    { label: 'daydream low horizon', scene: { background: 'daydream' }, camera: low },
     { label: 'lastlight low horizon', scene: { background: 'lastlight' }, camera: low },
-    { label: 'white far (30 m)', scene: { background: 'white' }, camera: wide },
-    { label: 'club fog 0', scene: { background: 'club', fog: 0 } },
-    { label: 'club fog 0.6', scene: { background: 'club', fog: 0.6 } },
-    { label: 'club fog 1', scene: { background: 'club', fog: 1 } },
-    { label: 'peach fog 1', scene: { background: 'peach', fog: 1 } },
-    { label: 'studio high angle', scene: { background: 'studio' }, camera: high },
-    { label: 'black high angle tiles', scene: { background: 'black', floorStyle: 'tiles' }, camera: high },
-    { label: 'studio close-up', scene: { background: 'studio' }, camera: close },
-    { label: 'white close-up none', scene: { background: 'white', floorStyle: 'none' }, camera: close },
-    { label: 'club brightness 0.3', scene: { background: 'club', brightness: 0.3 } },
-    { label: 'club brightness 2', scene: { background: 'club', brightness: 2 } },
-    { label: 'club exposure 0.4', scene: { background: 'club', exposure: 0.4 } },
-    { label: 'lagoon floorColor #ff5fa8 checker', scene: { background: 'lagoon', floorColor: '#ff5fa8', floorStyle: 'checker' } },
+    { label: 'daydream low horizon', scene: { background: 'daydream' }, camera: low },
+    { label: 'deepfield far (30 m)', scene: { background: 'deepfield' }, camera: wide },
+    { label: 'polar high angle', scene: { background: 'polar' }, camera: high },
+    { label: 'daydream high angle', scene: { background: 'daydream' }, camera: high },
+    { label: 'lastlight close-up', scene: { background: 'lastlight' }, camera: close },
+    { label: 'forest low', scene: { background: 'forest' }, camera: low },
+    { label: 'city high angle', scene: { background: 'city' }, camera: high },
   ];
   await saveDataUrl(
     'sheet-extra',
@@ -107,25 +87,73 @@ try {
     await buildSheets(page);
     checks.ok(session.problems.length === 0, 'no console errors', session.problems.join(' | '));
   } else {
-    // ── Presets and floor styles ──
+    // ── A place asked for before it is built: the previous backdrop stays up, then everything changes at once ──
+    const early = await page.evaluate(async () => {
+      const t = globalThis.__thunes;
+      const scene = t.stage.context.scene;
+      const look = () => ({ ...t.stage.debug().backdrop, floor: scene.getObjectByName('floor').visible, scenery: Boolean(scene.getObjectByName('place-city')) });
+      const before = look();
+      t.setScene({ background: 'city' });
+      const pending = look();
+      await t.stage.backdropReady();
+      return { before, pending, after: look() };
+    });
+    checks.ok(early.before.shown === 'lastlight' && early.before.floor === true, 'starts on the default sky with the dance floor', JSON.stringify(early.before));
+    if (early.pending.shown === 'city') {
+      console.log('  note  the city was already built when it was asked for; the waiting state was not observed');
+    } else {
+      checks.ok(
+        early.pending.requested === 'city' && early.pending.shown === 'lastlight' && early.pending.floor === true && early.pending.scenery === false,
+        'a place that is still being built leaves the previous backdrop on screen',
+        JSON.stringify(early.pending),
+      );
+    }
+    checks.ok(early.after.shown === 'city' && early.after.floor === false && early.after.scenery === true, 'once built, the place is shown whole: its scenery, and its own ground instead of the dance floor', JSON.stringify(early.after));
+
+    // ── Every place is preloaded in the background ──
+    const preloaded = await page
+      .waitForFunction(() => globalThis.__thunes.stage.debug().backdrop.placesReady.length === 4, null, { timeout: 90000 })
+      .then(() => true)
+      .catch(() => false);
+    checks.ok(preloaded, 'all four places are built without being asked for', JSON.stringify(await page.evaluate(() => globalThis.__thunes.stage.debug().backdrop)));
+
+    // ── Backdrops ──
     const presets = await page.evaluate(() => globalThis.__thunes.presets);
     console.log(`presets: ${presets.map((p) => `${p.id} (${p.name})`).join(', ')}`);
-    checks.ok(presets.length >= 12 && presets.some((p) => p.id === 'club'), `has ${presets.length} presets including club`);
-    for (const id of [...presets.map((p) => p.id), 'custom', 'no-such-preset']) {
-      await page.evaluate((background) => globalThis.__thunes.setScene({ background, backgroundColor: '#2f6b3a', floorStyle: 'grid' }), id);
+    checks.ok(presets.length === 8 && presets.every((p) => p.kind === 'sky' || p.kind === 'place'), `has ${presets.length} presets: skies and places only`);
+    for (const preset of [...presets, { id: 'no-such-preset', kind: 'sky' }]) {
+      // Preloaded: the switch is complete in the same turn, with no frame in between.
+      const swap = await page.evaluate((background) => {
+        const t = globalThis.__thunes;
+        t.setScene({ background });
+        return { ...t.stage.debug().backdrop, floor: t.stage.context.scene.getObjectByName('floor').visible };
+      }, preset.id);
+      const expected = preset.id === 'no-such-preset' ? 'lastlight' : preset.id;
+      checks.ok(swap.shown === expected && swap.floor === (preset.kind === 'sky'), `backdrop ${preset.id} is shown at once (${preset.kind === 'sky' ? 'with the dance floor' : 'with its own ground'})`, JSON.stringify(swap));
       await frames(page, 2);
       const stats = await imageStats(page, await page.screenshot());
-      checks.ok(stats.stddev > 2 && stats.distinctColors > 16, `background ${id} renders`, JSON.stringify(stats));
+      checks.ok(stats.stddev > 2 && stats.distinctColors > 16, `backdrop ${preset.id} renders`, JSON.stringify(stats));
     }
-    for (const background of ['club', 'white', 'black']) {
-      for (const floorStyle of ['grid', 'checker', 'tiles', 'none', 'grass', 'concrete', 'dirt', 'sand']) {
-        await page.evaluate((patch) => globalThis.__thunes.setScene(patch), { background, floorStyle });
-        await frames(page, 2);
-        const stats = await imageStats(page, await page.screenshot());
-        checks.ok(stats.stddev > 2 && stats.distinctColors > 16, `floor ${floorStyle} on ${background} renders`, JSON.stringify(stats));
+    // The first frames of a place that has never been on screen do not stall (it was warmed up while preloading).
+    const hitch = await page.evaluate(async () => {
+      const t = globalThis.__thunes;
+      t.setScene({ background: 'lastlight' });
+      const times = [];
+      for (const background of ['forest', 'desert', 'ocean']) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        let last = performance.now();
+        t.setScene({ background });
+        for (let i = 0; i < 4; i++) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          const now = performance.now();
+          times.push(Math.round(now - last));
+          last = now;
+        }
       }
-    }
-    await page.evaluate(() => globalThis.__thunes.setScene({ background: 'club', floorStyle: 'grid' }));
+      return times;
+    });
+    checks.ok(Math.max(...hitch) < 250, 'switching between places does not stall the frame loop', `frame times (ms): ${hitch.join(' ')}`);
+    await page.evaluate(() => globalThis.__thunes.setScene({ background: 'lastlight' }));
     await frames(page, 2);
 
     // ── audio.tick() once per frame ──
@@ -203,61 +231,22 @@ try {
     checks.ok(mediumQ.debug.drawCalls > lowQ.debug.drawCalls && mediumQ.debug.triangles > 0 && Array.isArray(mediumQ.debug.dancers), 'debug() reports draw calls and triangles', JSON.stringify(mediumQ.debug));
     checks.ok(mediumQ.debug.fps > 5, 'fps is measured', `fps ${mediumQ.debug.fps}`);
 
-    // Shadows actually darken the floor: compare a patch right of the centre stand-in with shadows on and off.
-    const shadowProbe = async (quality) => {
-      await page.evaluate((q) => {
-        globalThis.__thunes.setUi({ quality: q });
-        globalThis.__thunes.setScene({ background: 'white', floorStyle: 'none' });
-      }, quality);
-      const url = await page.evaluate(() => globalThis.__thunes.capture({ width: 320, height: 200, camera: { position: [0, 9, 0.01], target: [0, 0, 0] } }));
-      return dataUrlStats(page, url);
-    };
-    const withShadow = await shadowProbe('medium');
-    const withoutShadow = await shadowProbe('low');
-    checks.ok(withoutShadow.mean - withShadow.mean > 0.3, 'shadows darken the floor on white with floor style none', `mean ${withShadow.mean.toFixed(2)} vs ${withoutShadow.mean.toFixed(2)}`);
-    await page.evaluate(() => {
-      globalThis.__thunes.setUi({ quality: 'medium' });
-      globalThis.__thunes.setScene({ background: 'club', floorStyle: 'grid' });
+    // Shadows actually darken the floor: the same frame from above, with and without them.
+    const shadow = await page.evaluate(() => {
+      const t = globalThis.__thunes;
+      const options = { width: 320, height: 200, camera: { position: [0, 9, 0.01], target: [0, 0, 0] } };
+      t.setScene({ background: 'daydream' });
+      t.setUi({ quality: 'medium' });
+      const on = t.capture(options);
+      t.setUi({ quality: 'low' });
+      const off = t.capture(options);
+      t.setUi({ quality: 'medium' });
+      t.setScene({ background: 'lastlight' });
+      return { on, off };
     });
-
-    // ── Strobe ──
-    const sampleStrobe = (ms) =>
-      page.evaluate(
-        (duration) =>
-          new Promise((resolve) => {
-            const overlay = document.querySelector('[data-role="strobe"]');
-            const samples = [];
-            const started = performance.now();
-            const step = () => {
-              const style = getComputedStyle(overlay);
-              samples.push(style.display === 'none' || style.visibility === 'hidden' ? 0 : Number(style.opacity));
-              if (performance.now() - started < duration) requestAnimationFrame(step);
-              else {
-                let onsets = 0;
-                for (let i = 1; i < samples.length; i++) if (samples[i] > samples[i - 1] + 0.05) onsets++;
-                resolve({ max: Math.max(...samples), zeros: samples.filter((s) => s === 0).length, count: samples.length, onsets, pointerEvents: getComputedStyle(overlay).pointerEvents });
-              }
-            };
-            requestAnimationFrame(step);
-          }),
-        ms,
-      );
-    await page.evaluate(() => globalThis.__thunes.setScene({ strobeIntensity: 1, strobeSync: true, strobeDivision: 1 }));
-    const blocked = await sampleStrobe(1500);
-    checks.ok(blocked.max === 0, 'strobe stays dark while strobeAllowed is false', JSON.stringify(blocked));
-    await page.evaluate(() => globalThis.__thunes.setUi({ strobeAllowed: true }));
-    const synced = await sampleStrobe(3000);
-    checks.ok(synced.max > 0.2 && synced.zeros > synced.count * 0.5 && synced.pointerEvents === 'none', 'strobe flashes when allowed and decays to nothing between flashes', JSON.stringify(synced));
-    checks.ok(synced.onsets >= 4 && synced.onsets <= 7, 'synced strobe: one flash per beat (120 BPM → about 6 in 3 s)', JSON.stringify(synced));
-    await page.evaluate(() => globalThis.__thunes.setScene({ strobeSync: false, strobeBpm: 120 }));
-    const free = await sampleStrobe(3000);
-    checks.ok(free.onsets >= 4 && free.onsets <= 7, 'free strobe: 120 per minute → about 6 in 3 s', JSON.stringify(free));
-    await page.evaluate(() => globalThis.__thunes.setScene({ strobeSync: false, strobeBpm: 1200 }));
-    const capped = await sampleStrobe(3000);
-    checks.ok(capped.onsets <= 10, 'strobe never exceeds three flashes per second', JSON.stringify(capped));
-    await page.evaluate(() => globalThis.__thunes.setScene({ strobeIntensity: 0 }));
-    const zero = await sampleStrobe(800);
-    checks.ok(zero.max === 0, 'strobe stays dark at intensity 0', JSON.stringify(zero));
+    const withShadow = await dataUrlStats(page, shadow.on);
+    const withoutShadow = await dataUrlStats(page, shadow.off);
+    checks.ok(withoutShadow.mean - withShadow.mean > 0.3, 'shadows darken the dance floor', `mean ${withShadow.mean.toFixed(2)} vs ${withoutShadow.mean.toFixed(2)}`);
 
     // ── Frame time ──
     for (const quality of ['low', 'medium', 'high']) {
@@ -280,6 +269,12 @@ try {
     checks.ok(restored.stddev > 2 && restored.distinctColors > 16, 'renders again after context loss and restore', JSON.stringify(restored));
     const metalAfter = await page.evaluate(() => Boolean(globalThis.__thunes.stage.context.scene.environment));
     checks.ok(metalAfter, 'environment map rebuilt after restore');
+    // What the places baked on the GPU is gone with the old context: they are built again.
+    const rebuilt = await page
+      .waitForFunction(() => globalThis.__thunes.stage.debug().backdrop.placesReady.length === 4, null, { timeout: 90000 })
+      .then(() => true)
+      .catch(() => false);
+    checks.ok(rebuilt, 'the places are built again after a context loss', JSON.stringify(await page.evaluate(() => globalThis.__thunes.stage.debug().backdrop)));
 
     await buildSheets(page);
 
@@ -288,15 +283,15 @@ try {
       const t = globalThis.__thunes;
       t.stage.dispose();
       t.stage.dispose();
-      return { canvases: document.querySelectorAll('#stage canvas').length, overlays: document.querySelectorAll('[data-role="strobe"]').length };
+      return { canvases: document.querySelectorAll('#stage canvas').length };
     });
     await page.waitForTimeout(200);
-    checks.ok(disposed.canvases === 0 && disposed.overlays === 0, 'dispose removes the canvas and the overlay', JSON.stringify(disposed));
+    checks.ok(disposed.canvases === 0, 'dispose removes the canvas', JSON.stringify(disposed));
     checks.ok(session.problems.length === 0, 'no console errors or failed requests', session.problems.join(' | '));
 
     // ── Pixel ratio per quality on a 2x display ──
     retina = await openPage({ viewport: { width: 800, height: 500 }, deviceScaleFactor: 2 });
-    await retina.page.goto(`${server.url}/lab/stage.html?hud=0&quality=low&bg=daydream&floor=tiles`);
+    await retina.page.goto(`${server.url}/lab/stage.html?hud=0&quality=low&bg=daydream`);
     await waitForApp(retina.page);
     const widths = {};
     for (const quality of ['low', 'medium', 'high']) {
@@ -306,7 +301,7 @@ try {
     }
     checks.ok(widths.low === 800 && widths.medium === 1200 && widths.high === 1600, 'pixel ratio 1 / 1.5 / 2 per quality on a 2x display', JSON.stringify(widths));
     const retinaStats = await imageStats(retina.page, await retina.page.screenshot());
-    checks.ok(retinaStats.stddev > 2, 'URL parameters apply (daydream tiles renders)', JSON.stringify(retinaStats));
+    checks.ok(retinaStats.stddev > 2, 'URL parameters apply (daydream renders)', JSON.stringify(retinaStats));
     await retina.page.evaluate(() => globalThis.__thunes.setUi({ quality: 'high' }));
     await frames(retina.page, 20);
     const retinaMs = await retina.page.evaluate(() => globalThis.__thunes.benchmark(60));

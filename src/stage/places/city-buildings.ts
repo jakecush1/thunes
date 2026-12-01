@@ -42,7 +42,7 @@ const FACADES: Record<FacadeKind, FacadeSpec> = {
   stone: { cols: 6, rows: 6, shift: 0.5, lit: 0.22, trim: 0x807b76 },
   pier: { cols: 6, rows: 6, shift: 0.5, lit: 0.2, trim: 0x7d5e52 },
   band: { cols: 14, rows: 8, shift: 0, lit: 0.15, trim: 0xc9c9c4 },
-  glass: { cols: 16, rows: 10, shift: 0, lit: 0.1, trim: 0x4b5058 },
+  glass: { cols: 16, rows: 10, shift: 0, lit: 0.1, trim: 0x55534f },
 };
 
 /** Shop fronts reuse the curtain-wall photograph: one row of its panes, three panes to a shop. */
@@ -61,6 +61,38 @@ float cityHash(vec2 p) {
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
+/**
+ * A lit room seen through a window ("interior mapping"): the view ray is
+ * followed into a box behind the glass and the wall it hits is shaded, so
+ * ceilings, floors and back walls shift in perspective like real rooms.
+ * p is the position on the window (0..1 across and up), size the room in metres.
+ */
+float cityRoom(vec2 p, vec3 size, float seed) {
+  vec3 n = normalize(cross(dFdx(vCityPos), dFdy(vCityPos)));
+  n = abs(n.x) > abs(n.z) ? vec3(sign(n.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(n.z));
+  vec3 t = vec3(n.z, 0.0, -n.x);
+  vec3 view = normalize(vCityPos - cameraPosition);
+  vec3 ray = vec3(dot(view, t), view.y, max(1e-3, -dot(view, n))) / size;
+  ray += step(abs(ray), vec3(1e-5)) * 1e-5;
+  vec3 start = vec3(p, 0.0);
+  vec3 far = (step(0.0, ray) - start) / ray;
+  float travel = min(min(far.x, far.y), far.z);
+  vec3 hit = start + ray * travel;
+  float depth = 1.0 - 0.5 * hit.z;
+  float shade;
+  if (travel == far.z) {
+    // Back wall: shelves of stock, a little different from one compartment to the next.
+    vec2 stock = floor(vec2(hit.x * 16.0 + seed * 5.0, hit.y * 5.0));
+    float shelf = 0.5 + 0.5 * smoothstep(0.12, 0.2, fract(hit.y * 5.0));
+    shade = (0.56 + 0.26 * cityHash(stock + seed * 31.0)) * shelf * (0.6 + 0.4 * smoothstep(0.0, 0.5, hit.y));
+  } else if (travel == far.y) {
+    // Ceiling with rows of lights, or the floor.
+    shade = ray.y > 0.0 ? 0.6 + 0.75 * step(0.6, fract(hit.z * 3.0 + 0.2)) * step(0.35, fract(hit.x * 2.0 + seed)) : 0.26 + 0.1 * hit.z;
+  } else {
+    shade = 0.5 * (0.6 + 0.4 * hit.y);
+  }
+  return shade * depth;
+}
 `;
 
 /** Glass is smooth and mirror-like, masonry rough (the metalness map marks the glass). */
@@ -68,32 +100,33 @@ const GLASS_SURFACE = /* glsl */ `
 roughnessFactor = mix(0.9, 0.07, metalnessFactor);
 `;
 
-/** Some windows are lit: warm for the most part, a few cool offices, brighter toward the ceiling. */
+/** Some windows are lit: warm for the most part, a few cool offices. */
 const WINDOW_GLOW = /* glsl */ `
 {
   vec2 cellUv = vMapUv * uCells.xy + uCells.z;
   vec2 cell = floor(cellUv);
   float lit = step(cityHash(cell), uLit.x);
-  vec3 lamp = mix(vec3(1.0, 0.58, 0.26), vec3(1.0, 0.82, 0.56), cityHash(cell + 17.3));
-  lamp = mix(lamp, vec3(0.7, 0.86, 1.0), step(0.86, cityHash(cell + 4.1)));
-  float level = mix(0.3, 1.0, cityHash(cell + 9.7));
-  float inside = mix(0.5, 1.0, smoothstep(0.15, 0.85, fract(cellUv.y)));
-  totalEmissiveRadiance += lamp * (lit * level * inside * metalnessFactor * uLit.y * (0.25 + 2.2 * dot(diffuseColor.rgb, vec3(0.333))));
+  if (lit > 0.0 && metalnessFactor > 0.02) {
+    vec3 lamp = mix(vec3(1.0, 0.58, 0.26), vec3(1.0, 0.82, 0.56), cityHash(cell + 17.3));
+    lamp = mix(lamp, vec3(0.7, 0.86, 1.0), step(0.86, cityHash(cell + 4.1)));
+    float level = mix(0.35, 1.0, cityHash(cell + 9.7));
+    float room = cityRoom(fract(cellUv), uRoom, cityHash(cell + 2.3));
+    // Blinds and frames of the photograph stay visible over the room.
+    float pane = 0.45 + 2.6 * dot(diffuseColor.rgb, vec3(0.333));
+    totalEmissiveRadiance += lamp * (level * room * pane * metalnessFactor * uLit.y);
+  }
 }
 `;
 
-/** Shops: most are open, lit from the ceiling, with uneven rows of stock in the lower half. */
+/** Shops: most are open and lit; the others stay dark behind their glass. */
 const SHOP_GLOW = /* glsl */ `
 {
   vec2 pane = vMapUv * vec2(${SHOP_COLS}.0, ${SHOP_ROWS}.0);
   vec2 shop = vec2(floor(pane.x / ${SHOP_PANES}.0), floor(pane.y));
   float open = step(cityHash(shop), uLit.x);
   vec3 lamp = mix(vec3(1.0, 0.7, 0.4), vec3(1.0, 0.9, 0.74), cityHash(shop + 7.7));
-  float height = fract(pane.y);
-  float column = 0.72 + 0.28 * sin(pane.x * 7.0 + cityHash(shop) * 40.0) * sin(pane.x * 2.3 + 1.7);
-  float shelf = 0.84 + 0.16 * smoothstep(0.3, 0.5, abs(fract(height * 6.0) - 0.5) * 2.0);
-  float interior = mix(0.2, 1.0, smoothstep(0.0, 0.9, height)) * mix(column * shelf, 1.0, smoothstep(0.45, 0.7, height));
-  totalEmissiveRadiance += lamp * (open * interior * metalnessFactor * uLit.y);
+  float room = cityRoom(vec2(fract(pane.x / ${SHOP_PANES}.0), fract(pane.y)), uRoom, cityHash(shop + 2.3));
+  totalEmissiveRadiance += lamp * (mix(0.035, 1.0, open) * room * metalnessFactor * uLit.y);
 }
 `;
 
@@ -319,14 +352,15 @@ export function buildBuildings(plan: CityPlan, look: CityLook, textures: Buildin
   for (const kind of Object.keys(walls) as FacadeKind[]) {
     const spec = FACADES[kind];
     const set = textures.facades[kind];
-    const material = look.patch(new THREE.MeshStandardMaterial({ map: set.map, normalMap: set.normal, metalnessMap: set.metal, metalness: 1, roughness: 1 }), 1, {
+    const material = look.patch(new THREE.MeshStandardMaterial({ map: set.map, normalMap: set.normal, metalnessMap: set.metal, metalness: 1, roughness: 1 }), 1.15, {
       stageLights: 'none',
       key: 'facade',
       uniforms: {
         uCells: { value: new THREE.Vector3(spec.cols, spec.rows, spec.shift) },
-        uLit: { value: new THREE.Vector2(spec.lit, 1.25) },
+        uLit: { value: new THREE.Vector2(spec.lit, 0.8) },
+        uRoom: { value: new THREE.Vector3((STOREY[kind] * spec.rows) / spec.cols, STOREY[kind], 4.5) },
       },
-      fragmentHead: `uniform vec3 uCells;\nuniform vec2 uLit;\n${HASH}`,
+      fragmentHead: `uniform vec3 uCells;\nuniform vec2 uLit;\nuniform vec3 uRoom;\n${HASH}`,
       surface: GLASS_SURFACE,
       emissive: WINDOW_GLOW,
     });
@@ -338,8 +372,8 @@ export function buildBuildings(plan: CityPlan, look: CityLook, textures: Buildin
   const shopMaterial = look.patch(new THREE.MeshStandardMaterial({ map: glass.map, normalMap: glass.normal, metalnessMap: glass.metal, metalness: 1, roughness: 1 }), 1, {
     stageLights: 'none',
     key: 'shop',
-    uniforms: { uLit: { value: new THREE.Vector2(0.62, 0.95) } },
-    fragmentHead: `uniform vec2 uLit;\n${HASH}`,
+    uniforms: { uLit: { value: new THREE.Vector2(0.62, 0.62) }, uRoom: { value: new THREE.Vector3(6.2, SHOP_TOP - PLINTH, 6.5) } },
+    fragmentHead: `uniform vec2 uLit;\nuniform vec3 uRoom;\n${HASH}`,
     surface: GLASS_SURFACE,
     emissive: SHOP_GLOW,
   });

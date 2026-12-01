@@ -128,12 +128,10 @@ export async function build(context: StageContext): Promise<Place> {
     for (const texture of part.textures ?? []) bin.add(texture);
   }
 
-  const store = context.store;
   return {
     object: group,
     ownsGround: true,
     update() {
-      look.setBrightness(store.getState().scene.brightness);
       const fog = context.scene.fog;
       props.setFog(fog instanceof THREE.FogExp2 ? fog.density : 0);
     },

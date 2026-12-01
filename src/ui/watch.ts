@@ -2,7 +2,7 @@
  * Store bindings for the UI: run a callback when a selected slice of the
  * state changes.
  *
- *   const stop = watch(store, (s) => s.ui.mode, (mode) => seg.set(mode));
+ *   const stop = watch(store, (s) => s.ui.quality, (quality) => seg.set(quality));
  *
  * Selectors should return existing state branches or primitives. When a
  * selector builds a new array/object each time, pass `equals: shallowEqual`.

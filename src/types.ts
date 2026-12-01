@@ -21,9 +21,6 @@ import type { ProceduralCharacterSpec } from './characters/spec';
 
 export type Axis = 'x' | 'y' | 'z';
 export type WarpMode = 'wave' | 'pulse';
-/** Graphic patterns ('grid', 'checker', 'tiles'), no pattern ('none'), or a textured ground. */
-export type FloorStyle = 'grid' | 'checker' | 'tiles' | 'none' | 'grass' | 'concrete' | 'dirt' | 'sand';
-export type InteractionMode = 'look' | 'grab' | 'both';
 export type Quality = 'low' | 'medium' | 'high';
 
 /** Everything adjustable about one dancer. Ranges and defaults live in config.ts. */
@@ -85,34 +82,15 @@ export interface DancerSettings {
 export interface DancerState extends DancerSettings {
   /** Unique within the scene. */
   id: string;
-  /** Registry id of the character, e.g. 'builtin:mannequin', 'library:robot', 'upload:1f3a…'. */
+  /** Registry id of the character, e.g. 'builtin:mannequin', 'library:robot'. */
   characterId: string;
   /** Registry id of the dance. */
   danceId: string;
 }
 
 export interface SceneSettings {
-  /** Background preset id (see stage/backgrounds.ts), or 'custom' for a solid backgroundColor. */
+  /** Backdrop preset id: a sky or a place (see stage/backgrounds.ts). The floor, fog and lights follow it. */
   background: string;
-  /** '#rrggbb', used when background === 'custom'. */
-  backgroundColor: string;
-  floorStyle: FloorStyle;
-  /** '#rrggbb' for the floor lines/tiles, or null to follow the background preset. */
-  floorColor: string | null;
-  /** Light multiplier. */
-  brightness: number;
-  /** Tone-mapping exposure. */
-  exposure: number;
-  /** 0 = clear … 1 = thick. */
-  fog: number;
-  /** 0 = off … 1 = full white flashes. */
-  strobeIntensity: number;
-  /** Flashes per minute when strobeSync is off (the stage never exceeds three flashes per second). */
-  strobeBpm: number;
-  /** Flash on the song's beat instead of at strobeBpm. */
-  strobeSync: boolean;
-  /** When synced: flash once every this many beats. */
-  strobeDivision: 1 | 2 | 4;
   /** Auto-orbiting camera. While on, pointer interaction with the stage is disabled. */
   cameraLoop: boolean;
   /** Seconds per orbit. */
@@ -128,7 +106,7 @@ export interface AudioSettings {
   muted: boolean;
   /** 0..1 */
   volume: number;
-  /** Dancers (whose dance has a tempo) and the strobe follow the song's beat. */
+  /** Dancers (whose dance has a tempo) follow the song's beat. */
   beatSync: boolean;
 }
 
@@ -140,13 +118,10 @@ export interface CameraPose {
 /** Session/UI state. Never saved in a scene, never part of undo history. */
 export interface UiState {
   selectedId: string | null;
-  mode: InteractionMode;
   quality: Quality;
   uiHidden: boolean;
   /** The splash screen has been dismissed (so audio may play). */
   entered: boolean;
-  /** The viewer has agreed to flashing lights this session. Strobe never runs while false. */
-  strobeAllowed: boolean;
   /**
    * A shared scene was opened and the visitor has not chosen to edit it yet:
    * the editing UI is hidden behind a "Remix" button and the stage ignores
@@ -180,9 +155,8 @@ export interface SceneDocument {
  * Where an asset comes from:
  *   builtin — generated in code, always available (the placeholders).
  *   library — a file in public/assets/, discovered automatically.
- *   upload  — a file added in the browser, kept in IndexedDB on this device.
  */
-export type AssetSource = 'builtin' | 'library' | 'upload';
+export type AssetSource = 'builtin' | 'library';
 
 export type ModelFormat = 'glb' | 'gltf' | 'fbx' | 'bvh';
 
@@ -190,7 +164,7 @@ interface AssetDefBase {
   /** `${source}:${slug}` — stable across sessions, used in saved scenes. */
   id: string;
   source: AssetSource;
-  /** Picker grouping, free text. */
+  /** Grouping, free text: the picker group of a character or dance, the album of a song. */
   category?: string;
 }
 
@@ -229,6 +203,8 @@ export interface SongDef extends AssetDefBase {
   bpm?: number;
   /** Seconds, if known. */
   duration?: number;
+  /** Release year of the album (`category`), if known. */
+  year?: number;
   /** Exactly one of `pattern` or `url` is set. */
   pattern?: SongPattern;
   url?: string;
@@ -354,14 +330,6 @@ export interface RetargetRequest {
 /** Audio data for a song, ready for the audio engine to decode or render. */
 export type SongSource = { kind: 'pattern'; pattern: SongPattern } | { kind: 'encoded'; data: ArrayBuffer };
 
-export interface UploadReport {
-  characters: CharacterDef[];
-  dances: DanceDef[];
-  songs: SongDef[];
-  /** Human-readable reasons for files that could not be used. */
-  problems: { file: string; reason: string }[];
-}
-
 /**
  * The catalogue of everything that can be put on stage, and the loader/cache
  * for the heavy runtime objects behind each entry.
@@ -388,12 +356,7 @@ export interface AssetRegistry {
   /** Remember a tempo estimated at playback time for a song that had none. */
   setSongBpm(id: string, bpm: number): void;
 
-  /** Add files chosen or dropped by the user: models become characters and/or dances, audio becomes songs. Persisted on this device. */
-  addUploads(files: File[]): Promise<UploadReport>;
-  /** Delete an uploaded asset (id starts with 'upload:'). */
-  removeUpload(id: string): Promise<void>;
-
-  /** Fires whenever the catalogue changes (uploads added/removed, library discovered, bpm learned). */
+  /** Fires whenever the catalogue changes (entries registered or removed, bpm learned). */
   subscribe(listener: () => void): () => void;
 }
 
@@ -477,6 +440,11 @@ export interface Stage {
   getCameraPose(): CameraPose;
   /** Render the scene as it is now (without selection gizmos) and return a data URL. */
   capture(options?: CaptureOptions): string;
+  /**
+   * Settles once the backdrop the store asks for is on screen. Places are built in the background after
+   * start-up; one chosen before it is ready appears, whole, a moment later (the previous backdrop stays up meanwhile).
+   */
+  backdropReady(): Promise<void>;
   /** Restart every dancer's loop from the shared beat, so dancers whose speed was changed fall back in step. */
   resync(): void;
   /** Frames per second, smoothed. */
@@ -501,6 +469,8 @@ export interface StageDebugInfo {
   drawCalls: number;
   triangles: number;
   fps: number;
+  /** The backdrop the store asks for, the one on screen, and the places whose scenery is built. */
+  backdrop?: { requested: string | null; shown: string | null; placesReady: string[] };
 }
 
 // — Thumbnails —

@@ -41,14 +41,14 @@ describe('initial state', () => {
     const s = createStore({
       initial: {
         title: '  My\nshow ',
-        scene: { ...SCENE_DEFAULTS, fog: 9 },
+        scene: { ...SCENE_DEFAULTS, cameraLoopHeight: 99 },
         audio: { ...AUDIO_DEFAULTS, volume: -1 },
         ui: { ...UI_DEFAULTS, selectedId: 'nope', quality: 'high' },
         dancers: [{ ...DANCER_DEFAULTS, ...A, id: 'a1' }],
       },
     }).getState();
     expect(s.title).toBe('My show');
-    expect(s.scene.fog).toBe(1);
+    expect(s.scene.cameraLoopHeight).toBe(12);
     expect(s.audio.volume).toBe(0);
     expect(s.ui.selectedId).toBeNull();
     expect(s.ui.quality).toBe('high');
@@ -72,7 +72,7 @@ describe('structural sharing and no-ops', () => {
     expect(after.audio).toBe(before.audio);
     expect(after.camera).toBe(before.camera);
     expect(after.ui).toBe(before.ui);
-    store.updateScene({ fog: 0.5 });
+    store.updateScene({ cameraLoopHeight: 5 });
     expect(store.getState().dancers).toBe(after.dancers);
   });
 
@@ -85,10 +85,10 @@ describe('structural sharing and no-ops', () => {
     store.updateDancer(d.id, { speed: Number.NaN });
     store.updateDancer(d.id, { bogus: 3 } as never);
     store.updateDancer('missing', { speed: 2 });
-    store.updateScene({ fog: SCENE_DEFAULTS.fog });
+    store.updateScene({ cameraLoopHeight: SCENE_DEFAULTS.cameraLoopHeight });
     store.updateScene({});
     store.updateAudio({ volume: AUDIO_DEFAULTS.volume });
-    store.updateUi({ mode: 'both' });
+    store.updateUi({ quality: UI_DEFAULTS.quality });
     store.select(d.id);
     store.setTitle('');
     store.setCamera({ position: [...DEFAULT_CAMERA.position], target: [...DEFAULT_CAMERA.target] });
@@ -196,14 +196,13 @@ describe('scene, audio, ui validation', () => {
       store.updateScene({ [key]: -1e9 });
       expect(store.getState().scene[key as keyof typeof SCENE_DEFAULTS], key).toBe(f.min);
     }
-    store.updateScene({ floorStyle: 'tiles', strobeDivision: 4, backgroundColor: '#FFFFFF', floorColor: '#00FF00', background: 'sunset' });
-    expect(store.getState().scene).toMatchObject({ floorStyle: 'tiles', strobeDivision: 4, backgroundColor: '#ffffff', floorColor: '#00ff00', background: 'sunset' });
-    store.updateScene({ floorStyle: 'lava' as never, strobeDivision: 3 as never, backgroundColor: null as never, background: '<script>' });
-    expect(store.getState().scene).toMatchObject({ floorStyle: 'tiles', strobeDivision: 4, backgroundColor: '#ffffff', background: 'sunset' });
-    store.updateScene({ floorColor: null, strobeSync: false, cameraLoop: true });
-    expect(store.getState().scene).toMatchObject({ floorColor: null, strobeSync: false, cameraLoop: true });
-    store.updateScene({ strobeSync: 'yes' as never });
-    expect(store.getState().scene.strobeSync).toBe(false);
+    store.updateScene({ background: 'forest', cameraLoop: true });
+    expect(store.getState().scene).toMatchObject({ background: 'forest', cameraLoop: true });
+    store.updateScene({ background: '<script>', cameraLoop: 'yes' as never });
+    expect(store.getState().scene).toMatchObject({ background: 'forest', cameraLoop: true });
+    // Settings that no longer exist (older saved scenes carry them) are ignored.
+    store.updateScene({ brightness: 2, floorStyle: 'grid', strobeIntensity: 1 } as never);
+    expect(Object.keys(store.getState().scene).sort()).toEqual(Object.keys(SCENE_DEFAULTS).sort());
   });
 
   it('validates audio and ui', () => {
@@ -214,10 +213,10 @@ describe('scene, audio, ui validation', () => {
     expect(store.getState().audio.songId).toBeNull();
     store.updateAudio({ songId: 'builtin:other' });
     expect(store.getState().audio.songId).toBe('builtin:other');
-    store.updateUi({ mode: 'grab', quality: 'low', uiHidden: true, entered: true, strobeAllowed: true, viewOnly: true });
-    expect(store.getState().ui).toMatchObject({ mode: 'grab', quality: 'low', uiHidden: true, entered: true, strobeAllowed: true, viewOnly: true });
-    store.updateUi({ mode: 'fly' as never, quality: 'ultra' as never, selectedId: 'ghost' });
-    expect(store.getState().ui).toMatchObject({ mode: 'grab', quality: 'low', selectedId: null });
+    store.updateUi({ quality: 'low', uiHidden: true, entered: true, viewOnly: true });
+    expect(store.getState().ui).toMatchObject({ quality: 'low', uiHidden: true, entered: true, viewOnly: true });
+    store.updateUi({ quality: 'ultra' as never, selectedId: 'ghost' });
+    expect(store.getState().ui).toMatchObject({ quality: 'low', selectedId: null });
   });
 
   it('validates camera poses and titles', () => {
@@ -316,12 +315,12 @@ describe('history', () => {
     const store = createStore();
     const a = store.addDancer(A)!;
     store.updateDancer(a.id, { speed: 2 });
-    store.updateScene({ fog: 0.7 });
+    store.updateScene({ cameraLoopHeight: 7 });
     store.updateAudio({ volume: 0.1 });
     store.setTitle('t');
     store.updateUi({ uiHidden: true });
     store.undo();
-    expect(store.getState().scene.fog).toBe(SCENE_DEFAULTS.fog);
+    expect(store.getState().scene.cameraLoopHeight).toBe(SCENE_DEFAULTS.cameraLoopHeight);
     expect(store.getState().audio.volume).toBe(0.1);
     expect(store.getState().title).toBe('t');
     store.undo();
@@ -333,7 +332,7 @@ describe('history', () => {
     store.redo();
     store.redo();
     expect(store.getState().dancers[0].speed).toBe(2);
-    expect(store.getState().scene.fog).toBe(0.7);
+    expect(store.getState().scene.cameraLoopHeight).toBe(7);
     expect(store.canRedo()).toBe(false);
   });
 
@@ -351,51 +350,51 @@ describe('history', () => {
 
   it('commits a pending gesture before a non-transient change, undo or redo', () => {
     const store = createStore();
-    store.updateScene({ fog: 0.4 }, { transient: true });
-    store.updateScene({ fog: 0.5 }, { transient: true });
-    store.updateScene({ brightness: 1.5 });
+    store.updateScene({ cameraLoopHeight: 4 }, { transient: true });
+    store.updateScene({ cameraLoopHeight: 5 }, { transient: true });
+    store.updateScene({ cameraLoopDistance: 15 });
     store.undo();
-    expect(store.getState().scene).toMatchObject({ fog: 0.5, brightness: 1 });
+    expect(store.getState().scene).toMatchObject({ cameraLoopHeight: 5, cameraLoopDistance: 8 });
     store.undo();
-    expect(store.getState().scene.fog).toBe(SCENE_DEFAULTS.fog);
+    expect(store.getState().scene.cameraLoopHeight).toBe(SCENE_DEFAULTS.cameraLoopHeight);
     store.redo();
-    store.updateScene({ exposure: 2 }, { transient: true });
+    store.updateScene({ cameraLoopPeriod: 60 }, { transient: true });
     store.undo(); // commits the gesture, then undoes it
-    expect(store.getState().scene).toMatchObject({ fog: 0.5, exposure: 1 });
+    expect(store.getState().scene).toMatchObject({ cameraLoopHeight: 5, cameraLoopPeriod: 24 });
   });
 
   it('a gesture that ends where it started records nothing', () => {
     const store = createStore();
-    store.updateScene({ fog: 0.9 }, { transient: true });
-    store.updateScene({ fog: SCENE_DEFAULTS.fog }, { transient: true });
+    store.updateScene({ cameraLoopHeight: 9 }, { transient: true });
+    store.updateScene({ cameraLoopHeight: SCENE_DEFAULTS.cameraLoopHeight }, { transient: true });
     store.commit();
     expect(store.canUndo()).toBe(false);
   });
 
   it('clears redo on a new change', () => {
     const store = createStore();
-    store.updateScene({ fog: 0.4 });
+    store.updateScene({ cameraLoopHeight: 4 });
     store.undo();
     expect(store.canRedo()).toBe(true);
-    store.updateScene({ fog: 0.6 });
+    store.updateScene({ cameraLoopHeight: 6 });
     expect(store.canRedo()).toBe(false);
-    store.updateScene({ fog: 0.7 });
+    store.updateScene({ cameraLoopHeight: 7 });
     store.undo();
-    store.updateScene({ fog: 0.1 }, { transient: true });
+    store.updateScene({ cameraLoopHeight: 1 }, { transient: true });
     store.commit();
     expect(store.canRedo()).toBe(false);
   });
 
   it('is capped at HISTORY_LIMIT', () => {
     const store = createStore();
-    for (let i = 0; i <= HISTORY_LIMIT + 20; i++) store.updateScene({ strobeBpm: 30 + i });
+    for (let i = 0; i <= HISTORY_LIMIT + 20; i++) store.updateScene({ cameraLoopDistance: 2 + i * 0.1 });
     let n = 0;
     while (store.canUndo()) {
       store.undo();
       n++;
     }
     expect(n).toBe(HISTORY_LIMIT);
-    expect(store.getState().scene.strobeBpm).toBe(30 + 20);
+    expect(store.getState().scene.cameraLoopDistance).toBe(2 + 20 * 0.1);
   });
 
   it('drops a selection that no longer exists after undo', () => {
@@ -417,7 +416,7 @@ describe('history', () => {
     doc.title = 'Loaded';
     doc.dancers.push({ ...doc.dancers[0], id: 'other', x: 3 });
     doc.audio = { songId: null, beatSync: false };
-    doc.scene.fog = 0.9;
+    doc.scene.cameraLoopHeight = 9;
     doc.camera = { position: [5, 5, 5], target: [0, 0, 0] };
     store.loadDocument(doc);
     const s = store.getState();
@@ -425,7 +424,7 @@ describe('history', () => {
     expect(s.dancers.map((d) => d.id)).toEqual([a.id, 'other']);
     expect(s.audio).toEqual({ volume: 0.3, muted: true, songId: null, beatSync: false });
     expect(s.ui).toMatchObject({ quality: 'high', selectedId: null });
-    expect(s.scene.fog).toBe(0.9);
+    expect(s.scene.cameraLoopHeight).toBe(9);
     expect(s.camera.position).toEqual([5, 5, 5]);
     expect(store.canUndo()).toBe(false);
     expect(store.canRedo()).toBe(false);
@@ -439,11 +438,11 @@ describe('history', () => {
     const doc = store.getDocument();
     expect(doc.version).toBe(1);
     doc.dancers[0].x = 99;
-    doc.scene.fog = 0;
+    doc.scene.cameraLoopHeight = 11;
     doc.camera.position[0] = 42;
     const s = store.getState();
     expect(s.dancers[0].x).toBe(0);
-    expect(s.scene.fog).toBe(SCENE_DEFAULTS.fog);
+    expect(s.scene.cameraLoopHeight).toBe(SCENE_DEFAULTS.cameraLoopHeight);
     expect(s.camera.position[0]).toBe(0);
   });
 });
@@ -460,12 +459,12 @@ describe('listeners', () => {
       expect(s).toBe(store.getState());
     });
     const off = store.subscribe(() => log.push('b'));
-    store.updateScene({ fog: 0.5 });
+    store.updateScene({ cameraLoopHeight: 5 });
     expect(log).toEqual(['a', 'b']);
     expect(prevSeen).toBe(before);
     off();
     off();
-    store.updateScene({ fog: 0.6 });
+    store.updateScene({ cameraLoopHeight: 6 });
     expect(log).toEqual(['a', 'b', 'a']);
   });
 
@@ -473,13 +472,13 @@ describe('listeners', () => {
     const store = createStore();
     const log: string[] = [];
     store.subscribe((s, p) => {
-      log.push(`1:${p.scene.fog}->${s.scene.fog}`);
-      if (s.scene.fog === 0.5) store.updateScene({ fog: 0.6 });
+      log.push(`1:${p.scene.cameraLoopHeight}->${s.scene.cameraLoopHeight}`);
+      if (s.scene.cameraLoopHeight === 5) store.updateScene({ cameraLoopHeight: 6 });
     });
-    store.subscribe((s, p) => log.push(`2:${p.scene.fog}->${s.scene.fog}`));
-    store.updateScene({ fog: 0.5 });
-    expect(log).toEqual(['1:0.2->0.5', '2:0.2->0.5', '1:0.5->0.6', '2:0.5->0.6']);
-    expect(store.getState().scene.fog).toBe(0.6);
+    store.subscribe((s, p) => log.push(`2:${p.scene.cameraLoopHeight}->${s.scene.cameraLoopHeight}`));
+    store.updateScene({ cameraLoopHeight: 5 });
+    expect(log).toEqual(['1:2.2->5', '2:2.2->5', '1:5->6', '2:5->6']);
+    expect(store.getState().scene.cameraLoopHeight).toBe(6);
   });
 
   it('a throwing listener does not stop the others', () => {
@@ -490,10 +489,10 @@ describe('listeners', () => {
       throw new Error('boom');
     });
     store.subscribe(() => log.push('ok'));
-    store.updateScene({ fog: 0.5 });
+    store.updateScene({ cameraLoopHeight: 5 });
     expect(log).toEqual(['ok']);
     expect(err).toHaveBeenCalled();
-    store.updateScene({ fog: 0.4 });
+    store.updateScene({ cameraLoopHeight: 4 });
     expect(log).toEqual(['ok', 'ok']);
   });
 });

@@ -158,9 +158,8 @@ html.has-modal { overflow: hidden; }
 .toast--warn .toast__icon { background: var(--warn-bg); color: var(--warn); }
 .toast--error .toast__icon { background: var(--danger-bg); color: var(--danger); }
 
-/* --- Panels: placeholder copy (stubs) and the dropzone wrapper ------------------------------------ */
+/* --- Panels: placeholder copy (stubs) -------------------------------------------------------------- */
 .panel__placeholder { padding: var(--sp-2) 0; color: var(--text-3); }
-.dropzone-wrap { display: block; }
 
 /* --- Toolbar: disabled history buttons stay legible ----------------------------------------------- */
 .toolbar .btn[disabled] { opacity: 0.4; }
@@ -178,8 +177,6 @@ html.has-modal { overflow: hidden; }
 .about__key dt { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .about__key dd { margin: 0; color: var(--text-2); }
 .about__to { color: var(--text-3); font-size: var(--fs-sm); }
-.about__list { display: grid; gap: var(--sp-1); margin-top: var(--sp-2); color: var(--text-2); }
-.about__list strong { color: var(--text-1); font-weight: var(--fw-semi); }
 .about code {
   padding: 1px 6px; border-radius: var(--r-xs);
   background: var(--well); color: var(--readout);

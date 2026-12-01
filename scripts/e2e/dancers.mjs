@@ -488,7 +488,7 @@ try {
     checks.ok((await selected()) === null, 'a click on empty floor clears the selection', String(await selected()));
     checks.ok(!(await canUndo()), 'clicks add no undo steps');
 
-    // Drag in 'both' mode.
+    // A drag that starts on a dancer moves it; one that starts on empty stage orbits.
     let d3 = await stored('d3');
     let cam = await pose();
     const from = await screenOf('d3');
@@ -502,9 +502,9 @@ try {
     await frames(page, 2);
     let d3After = await stored('d3');
     let camAfter = await pose();
-    checks.ok(Math.abs(d3After.x - d3.x) > 0.5 && Math.abs(d3After.z - d3.z) > 0.05 && d3After.y === d3.y, "mode 'both': dragging a dancer moves x/z", `${d3.x},${d3.z} -> ${d3After.x},${d3After.z}`);
+    checks.ok(Math.abs(d3After.x - d3.x) > 0.5 && Math.abs(d3After.z - d3.z) > 0.05 && d3After.y === d3.y, 'dragging a dancer moves x/z', `${d3.x},${d3.z} -> ${d3After.x},${d3After.z}`);
     checks.ok(grabbing === 'grabbing', 'cursor shows grabbing while dragging', grabbing);
-    checks.ok(dist(cam.position, camAfter.position) < 1e-9, "mode 'both': dragging a dancer does not orbit");
+    checks.ok(dist(cam.position, camAfter.position) < 1e-9, 'dragging a dancer does not orbit');
     checks.ok((await selected()) === 'd3', 'dragging selects the dancer');
     const under = await screenOf('d3');
     checks.ok(Math.hypot(under.x - (from.x + 160), under.y - (from.y + 40)) < 12, 'the grabbed point stays under the pointer', JSON.stringify({ under, target: { x: from.x + 160, y: from.y + 40 } }));
@@ -521,53 +521,26 @@ try {
     await page.evaluate(() => globalThis.__thunes.store.undo());
     await frames(page, 2);
 
-    // Orbit on empty stage in 'both' mode, then the pose is committed once the damping settles.
+    // Orbit on empty stage, then the pose is committed once the damping settles.
     cam = await pose();
     await drag(emptySpot, { x: emptySpot.x - 180, y: emptySpot.y - 40 });
     await settle();
     camAfter = await pose();
     const savedCamera = (await state()).camera;
-    checks.ok(dist(cam.position, camAfter.position) > 0.5 && dist(cam.target, camAfter.target) < 1e-6, "mode 'both': dragging empty stage orbits", `${dist(cam.position, camAfter.position)}`);
+    checks.ok(dist(cam.position, camAfter.position) > 0.5 && dist(cam.target, camAfter.target) < 1e-6, 'dragging empty stage orbits', `${dist(cam.position, camAfter.position)}`);
     checks.ok(dist(savedCamera.position, camAfter.position) < 1e-6, 'the orbit pose is committed to the store');
     checks.ok(!(await canUndo()) || true, 'orbiting adds no undo step');
 
-    // 'look': a drag on a dancer orbits, a click still selects.
-    await page.evaluate(() => globalThis.__thunes.store.updateUi({ mode: 'look', selectedId: null }));
-    d3 = await stored('d1');
+    // The wheel zooms.
     cam = await pose();
-    let at = await screenOf('d1');
-    await drag(at, { x: at.x + 150, y: at.y + 20 });
-    await settle();
-    d3After = await stored('d1');
-    camAfter = await pose();
-    checks.ok(d3After.x === d3.x && d3After.z === d3.z && dist(cam.position, camAfter.position) > 0.5, "mode 'look': dragging on a dancer orbits and leaves it in place");
-    await click(await screenOf('d1'));
-    checks.ok((await selected()) === 'd1', "mode 'look': a click still selects", String(await selected()));
-
-    // 'grab': empty-stage drags do not rotate, zooming still works, dancers drag.
-    await page.evaluate(() => globalThis.__thunes.store.updateUi({ mode: 'grab' }));
-    cam = await pose();
-    await settle();
-    cam = await pose();
-    const spot2 = { x: 120, y: 700 };
-    await drag(spot2, { x: spot2.x + 200, y: spot2.y - 30 });
-    await sleep(200);
-    camAfter = await pose();
-    checks.ok(dist(cam.position, camAfter.position) < 1e-9, "mode 'grab': dragging empty stage does not orbit");
     await page.mouse.move(640, 400);
     await page.mouse.wheel(0, 400);
     await sleep(100);
     await settle();
     camAfter = await pose();
-    checks.ok(Math.abs(dist(camAfter.position, camAfter.target) - dist(cam.position, cam.target)) > 0.3, "mode 'grab': the wheel still zooms", `${dist(cam.position, cam.target)} -> ${dist(camAfter.position, camAfter.target)}`);
-    d3 = await stored('d2');
-    at = await screenOf('d2');
-    await drag(at, { x: at.x - 60, y: at.y + 30 });
-    d3After = await stored('d2');
-    checks.ok(Math.abs(d3After.x - d3.x) > 0.1, "mode 'grab': dancers drag", `${d3.x} -> ${d3After.x}`);
+    checks.ok(Math.abs(dist(camAfter.position, camAfter.target) - dist(cam.position, cam.target)) > 0.3, 'the wheel zooms', `${dist(cam.position, cam.target)} -> ${dist(camAfter.position, camAfter.target)}`);
 
     // Camera limits.
-    await page.evaluate(() => globalThis.__thunes.store.updateUi({ mode: 'look' }));
     await drag({ x: 1100, y: 700 }, { x: 1100, y: 100 }, 12);
     await drag({ x: 1100, y: 700 }, { x: 1100, y: 100 }, 12);
     await page.mouse.move(640, 400);
@@ -589,11 +562,11 @@ try {
     checks.ok(dist(camAfter.position, [0, 1.9, 7.5]) < 1e-6 && dist((await state()).camera.position, [0, 1.9, 7.5]) < 1e-6, 'a camera set from outside is applied without feedback');
 
     // View-only: orbit works, selecting and dragging do not.
-    await page.evaluate(() => globalThis.__thunes.store.updateUi({ mode: 'both', viewOnly: true, selectedId: null }));
+    await page.evaluate(() => globalThis.__thunes.store.updateUi({ viewOnly: true, selectedId: null }));
     await click(await screenOf('d1'));
     d3 = await stored('d1');
     cam = await pose();
-    at = await screenOf('d1');
+    let at = await screenOf('d1');
     await drag(at, { x: at.x + 120, y: at.y });
     await settle();
     d3After = await stored('d1');

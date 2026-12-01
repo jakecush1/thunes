@@ -1,10 +1,7 @@
 /**
  * The interaction system: orbit controls on the canvas plus selecting and
- * dragging dancers.
- *
- *   'look'  orbits; a click still selects.
- *   'grab'  drags dancers; orbit rotation is off (zooming still works).
- *   'both'  drags when the gesture starts on a dancer, orbits otherwise.
+ * dragging dancers. A gesture that starts on a dancer drags it; one that
+ * starts anywhere else orbits the camera.
  *
  * Dancers are picked through cheap proxy cylinders (see picking.ts). Our
  * pointer listeners are registered before the orbit controls connect, so a
@@ -13,7 +10,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CAMERA_LIMITS, STAGE_RADIUS } from '../config';
-import type { AppState, InteractionMode } from '../types';
+import type { AppState } from '../types';
 import { stageHub } from './hub';
 import { CLICK_SLOP, clampTarget, clampToStage, dragPlaneHeight, maxPolarAngle, pickNearest, rayCylinder, rayPlaneY } from './picking';
 import type { FrameContext, StageSystem, StageSystemFactory } from './system';
@@ -68,7 +65,6 @@ export const createInteractionSystem: StageSystemFactory = (context) => {
   controls.maxDistance = CAMERA_LIMITS.maxDistance;
   controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 
-  let mode: InteractionMode = 'both';
   let viewOnly = false;
   let loopOn = false;
   let gesture: Gesture | null = null;
@@ -120,7 +116,7 @@ export const createInteractionSystem: StageSystemFactory = (context) => {
   function hover(id: string | null): void {
     hub.hoveredId = id;
     if (id === null) setCursor('');
-    else setCursor(mode === 'look' ? 'pointer' : 'grab');
+    else setCursor('grab');
   }
 
   function endGesture(event: PointerEvent | null): void {
@@ -157,7 +153,7 @@ export const createInteractionSystem: StageSystemFactory = (context) => {
       offsetZ: 0,
     };
     gesture = g;
-    if (targetId === null || mode === 'look') return;
+    if (targetId === null) return;
     const dancer = findDancer(targetId);
     if (!dancer) return;
 
@@ -258,10 +254,8 @@ export const createInteractionSystem: StageSystemFactory = (context) => {
 
   const system: StageSystem = {
     sync(state: AppState, previous: AppState | null) {
-      mode = state.ui.mode;
       viewOnly = state.ui.viewOnly;
       loopOn = state.scene.cameraLoop;
-      controls.enableRotate = mode !== 'grab';
       controls.enabled = !locked();
       if (loopOn || viewOnly) {
         // Whatever was going on with a dancer ends here (a running drag is committed).

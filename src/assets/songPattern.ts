@@ -1,6 +1,6 @@
 /**
  * Validation of song patterns ('thunes-song@1', see src/audio/pattern.ts) that
- * come from outside the code base: library JSON files and uploads.
+ * come from outside the code base: the library's JSON files.
  */
 import type { SongPattern } from '../audio/pattern';
 import { expandPattern } from '../audio/sequence';

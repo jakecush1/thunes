@@ -7,25 +7,25 @@ describe('watch', () => {
   it('calls immediately, then only when the slice changes, and stops on cleanup', () => {
     const store = createStore();
     const seen: string[] = [];
-    const stop = watch(store, (s) => s.ui.mode, (mode) => seen.push(mode));
-    expect(seen).toEqual(['both']);
+    const stop = watch(store, (s) => s.ui.quality, (quality) => seen.push(quality));
+    expect(seen).toEqual(['medium']);
+    store.updateUi({ uiHidden: true });
     store.updateUi({ quality: 'high' });
-    store.updateUi({ mode: 'grab' });
-    store.updateUi({ mode: 'grab' });
-    expect(seen).toEqual(['both', 'grab']);
+    store.updateUi({ quality: 'high' });
+    expect(seen).toEqual(['medium', 'high']);
     stop();
-    store.updateUi({ mode: 'look' });
-    expect(seen).toEqual(['both', 'grab']);
+    store.updateUi({ quality: 'low' });
+    expect(seen).toEqual(['medium', 'high']);
   });
   it('passes the previous value and supports immediate: false and custom equality', () => {
     const store = createStore();
     const callback = vi.fn();
-    watch(store, (s) => [s.ui.mode, s.ui.quality], callback, { immediate: false, equals: shallowEqual });
+    watch(store, (s) => [s.ui.viewOnly, s.ui.quality], callback, { immediate: false, equals: shallowEqual });
     store.updateUi({ uiHidden: true });
     expect(callback).not.toHaveBeenCalled();
     store.updateUi({ quality: 'low' });
     expect(callback).toHaveBeenCalledTimes(1);
-    expect(callback.mock.calls[0]).toEqual([['both', 'low'], ['both', 'medium']]);
+    expect(callback.mock.calls[0]).toEqual([[false, 'low'], [false, 'medium']]);
   });
   it('selects the selected dancer', () => {
     const store = createStore();

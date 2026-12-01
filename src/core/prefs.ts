@@ -5,12 +5,11 @@
  */
 
 import { AUDIO_DEFAULTS, AUDIO_FIELDS, UI_DEFAULTS } from '../config';
-import type { InteractionMode, Quality } from '../types';
+import type { Quality } from '../types';
 import { defaultStorage, type KeyValueStorage } from './library';
-import { SKIP, clampNumber, isRecord, validateMode, validateQuality } from './validate';
+import { SKIP, clampNumber, isRecord, validateQuality } from './validate';
 
 export interface Prefs {
-  mode: InteractionMode;
   quality: Quality;
   /** 0..1 */
   volume: number;
@@ -25,7 +24,7 @@ const HINT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /** A fresh copy of the default preferences. */
 export function defaultPrefs(): Prefs {
-  return { mode: UI_DEFAULTS.mode, quality: UI_DEFAULTS.quality, volume: AUDIO_DEFAULTS.volume, muted: AUDIO_DEFAULTS.muted, seenHints: {} };
+  return { quality: UI_DEFAULTS.quality, volume: AUDIO_DEFAULTS.volume, muted: AUDIO_DEFAULTS.muted, seenHints: {} };
 }
 
 function mergeHints(target: Record<string, boolean>, value: unknown): void {
@@ -43,8 +42,6 @@ function mergeHints(target: Record<string, boolean>, value: unknown): void {
 export function sanitizePrefs(patch: unknown, base: Prefs = defaultPrefs()): Prefs {
   const out: Prefs = { ...base, seenHints: { ...base.seenHints } };
   if (!isRecord(patch)) return out;
-  const mode = validateMode(patch.mode);
-  if (mode !== SKIP) out.mode = mode;
   const quality = validateQuality(patch.quality);
   if (quality !== SKIP) out.quality = quality;
   const volume = clampNumber(patch.volume, AUDIO_FIELDS.volume.min, AUDIO_FIELDS.volume.max);

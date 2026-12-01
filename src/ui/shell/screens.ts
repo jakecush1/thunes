@@ -26,6 +26,7 @@ export function createSplash(ctx: UiContext): ScreenHandle {
     'p',
     { class: 'splash__links' },
     externalLink(BAND.website, `${BAND.name} website`, icon('external', 'sm'), BAND.websiteLabel),
+    externalLink(BAND.bandcamp, `${BAND.name} on Bandcamp`, icon('note', 'sm'), 'Bandcamp'),
     externalLink(BAND.instagram, `${BAND.name} on Instagram`, icon('instagram', 'sm'), BAND.instagramHandle),
   );
   const el = h(
@@ -38,7 +39,7 @@ export function createSplash(ctx: UiContext): ScreenHandle {
       title,
       h('p', { class: 'splash__tagline', attrs: { id: 'thunes-splash-tagline' }, text: APP_TAGLINE }),
       enter,
-      h('p', { class: 'splash__fine' }, icon('volume', 'sm'), 'Sound on. Flashing lights stay off unless you switch them on.'),
+      h('p', { class: 'splash__fine' }, icon('volume', 'sm'), 'Sound on.'),
       links,
     ),
   );

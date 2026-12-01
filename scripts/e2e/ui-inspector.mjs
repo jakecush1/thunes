@@ -1,6 +1,6 @@
 // Inspector and picker check against the real app, at desktop (1440×900) and phone (390×844) sizes:
 // add through the picker, change dance, slider drags (one undo step each), mirror, look overrides,
-// tab reset, swap keeping settings, clone until full, remove, picker search / categories / uploads,
+// tab reset, swap keeping settings, clone until full, remove, picker search / categories,
 // keyboard-only operation, no console errors.
 // Usage: node scripts/e2e/ui-inspector.mjs [--preview]
 import { createChecks, frames, openPage, shot, startServer, waitForApp } from './harness.mjs';
@@ -254,35 +254,15 @@ async function desktop() {
     await page.keyboard.press('Escape');
     checks.ok(!(await pickerOpen(page)), 'Escape closes the picker');
 
-    // ── Uploads: a rejected file and an accepted dance scheme, then delete ──
+    // ── The picker only offers what ships with the app: nothing to upload ──
     await openPickerFromDock(page);
-    await page.click(`${PICKER} .tab:has-text("Dances")`);
-    const scheme = await page.evaluate(() => JSON.stringify(__thunes.registry.getDance('builtin:robot').scheme));
-    await page.setInputFiles(`${PICKER} input[type="file"]`, [
-      { name: 'junk.txt', mimeType: 'text/plain', buffer: Buffer.from('not a model') },
-      { name: 'my-robot.json', mimeType: 'application/json', buffer: Buffer.from(scheme) },
-    ]);
-    await page.waitForFunction((sel) => document.querySelector(`${sel} .picker__report-list--problems`) !== null, PICKER, { timeout: 15000 }).catch(() => {});
-    const report = await page.evaluate((sel) => document.querySelector(`${sel} .picker__report`)?.innerText ?? '', PICKER);
-    checks.ok(/junk\.txt/.test(report), 'the upload report names the rejected file and why', report.replace(/\n/g, ' | '));
-    const uploaded = await page.evaluate(() => __thunes.registry.listDances().filter((d) => d.id.startsWith('upload:')).map((d) => d.id));
-    checks.ok(uploaded.length === 1 && /Added 1 dance/.test(report), 'an accepted file is added and reported', JSON.stringify(uploaded));
-    if (uploaded.length === 1) {
-      checks.ok((await activeCards(page)).includes(uploaded[0]), 'the upload appears in the grid immediately');
-      checks.ok(
-        await page.evaluate((sel) => [...document.querySelectorAll(`${sel} .chip`)].some((c) => /My uploads/.test(c.textContent)), PICKER),
-        'a "My uploads" chip appears',
-      );
-      await settle(page);
-      await shot(page, 'ui-inspector/desktop-picker-upload');
-      await page.click(`${PICKER} .picker__item .picker__delete`);
-      await page.waitForSelector('.modal--confirm:not([hidden])');
-      await page.click('.modal--confirm .btn--danger');
-      await page.waitForFunction(() => !__thunes.registry.listDances().some((d) => d.id.startsWith('upload:')), null, { timeout: 10000 }).catch(() => {});
-      checks.ok(!(await activeCards(page)).some((id) => id.startsWith('upload:')), 'deleting an upload removes its card');
-    }
+    const offers = await page.evaluate((sel) => {
+      const root = document.querySelector(sel);
+      return { fileInputs: root.querySelectorAll('input[type="file"]').length, text: root.innerText };
+    }, PICKER);
+    checks.ok(offers.fileInputs === 0 && !/upload/i.test(offers.text), 'the picker has no upload card or file input', offers.text.replace(/\n/g, ' | ').slice(0, 200));
     await page.keyboard.press('Escape');
-    checks.ok(!(await pickerOpen(page)), 'Escape closes the picker after deleting an upload', await page.evaluate(() => `${document.activeElement?.tagName}.${document.activeElement?.className}`));
+    checks.ok(!(await pickerOpen(page)), 'Escape closes the picker again');
 
     // ── Keyboard-only picker ──
     const countBefore = (await state(page)).dancers.length;

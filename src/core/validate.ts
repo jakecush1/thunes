@@ -23,15 +23,13 @@ import type {
   CameraPose,
   DancerSettings,
   DancerState,
-  FloorStyle,
-  InteractionMode,
   Quality,
   SceneSettings,
   UiState,
   WarpMode,
 } from '../types';
 
-/** Asset ids (characters, dances, songs, background presets) must match this. */
+/** Asset ids (characters, dances, songs, backdrop presets) must match this. */
 export const ASSET_ID_RE = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,95}$/;
 /** Dancer ids must match this. */
 export const DANCER_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
@@ -130,8 +128,6 @@ export function applyPatch<T extends object>(
 
 const AXES: readonly Axis[] = ['x', 'y', 'z'];
 const WARP_MODES: readonly WarpMode[] = ['wave', 'pulse'];
-const FLOOR_STYLES: readonly FloorStyle[] = ['grid', 'checker', 'tiles', 'none', 'grass', 'concrete', 'dirt', 'sand'];
-const MODES: readonly InteractionMode[] = ['look', 'grab', 'both'];
 const QUALITIES: readonly Quality[] = ['low', 'medium', 'high'];
 
 /** Validators for every editable dancer field (identity `id` excluded). */
@@ -197,16 +193,6 @@ export function applyDancerPatch(current: DancerState, patch: unknown): DancerSt
 /** Validators for scene settings. */
 export const SCENE_VALIDATORS: Validators<SceneSettings> = {
   background: assetId,
-  backgroundColor: normalizeColor,
-  floorStyle: oneOf(FLOOR_STYLES),
-  floorColor: nullableColor,
-  brightness: numberField(SCENE_FIELDS.brightness),
-  exposure: numberField(SCENE_FIELDS.exposure),
-  fog: numberField(SCENE_FIELDS.fog),
-  strobeIntensity: numberField(SCENE_FIELDS.strobeIntensity),
-  strobeBpm: numberField(SCENE_FIELDS.strobeBpm),
-  strobeSync: bool,
-  strobeDivision: oneOf<1 | 2 | 4>([1, 2, 4]),
   cameraLoop: bool,
   cameraLoopPeriod: numberField(SCENE_FIELDS.cameraLoopPeriod),
   cameraLoopHeight: numberField(SCENE_FIELDS.cameraLoopHeight),
@@ -224,16 +210,13 @@ export const AUDIO_VALIDATORS: Validators<AudioSettings> = {
 
 /** Validators for UI state, except selectedId (which needs the dancer list). */
 export const UI_VALIDATORS: Validators<UiState> = {
-  mode: oneOf(MODES),
   quality: oneOf(QUALITIES),
   uiHidden: bool,
   entered: bool,
-  strobeAllowed: bool,
   viewOnly: bool,
 };
 
-/** Validators for prefs-like enums, exported for reuse. */
-export const validateMode: Validator<InteractionMode> = oneOf(MODES);
+/** Validator for the quality preference, exported for reuse. */
 export const validateQuality: Validator<Quality> = oneOf(QUALITIES);
 
 /**

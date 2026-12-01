@@ -1,14 +1,12 @@
 /**
- * Draws the active background preset inside the WebGL frame (so captures
- * include it): a full-screen triangle for gradients and solids, an inverted
- * sphere with a procedural shader for skies. Both ignore depth and are drawn
- * before everything else.
+ * Draws the active backdrop preset's sky inside the WebGL frame (so captures
+ * include it): an inverted sphere with a procedural shader that ignores depth
+ * and is drawn before everything else.
  */
 import * as THREE from 'three';
 import type { BackgroundPreset, SkyKind } from './backgrounds';
 import { hexToRgb } from './color';
 
-const MAX_STOPS = 4;
 const RENDER_ORDER = -1000;
 
 const DITHER = /* glsl */ `
@@ -21,36 +19,6 @@ vec3 dither(vec3 c) {
   // Triangular noise of about one 8-bit step hides banding in smooth ramps.
   float n = ditherNoise(gl_FragCoord.xy) + ditherNoise(gl_FragCoord.xy + 17.17) - 1.0;
   return c + n / 255.0;
-}
-`;
-
-const GRADIENT_VERTEX = /* glsl */ `
-varying float vT;
-void main() {
-  vT = 0.5 - 0.5 * position.y;
-  gl_Position = vec4(position.xy, 1.0, 1.0);
-}
-`;
-
-const GRADIENT_FRAGMENT = /* glsl */ `
-uniform vec3 uColors[${MAX_STOPS}];
-uniform float uStops[${MAX_STOPS}];
-uniform vec3 uFog;
-uniform float uVeil;
-uniform float uGain;
-varying float vT;
-${DITHER}
-float seg(float a, float b, float t) {
-  float x = clamp((t - a) / max(b - a, 1e-4), 0.0, 1.0);
-  return mix(x, x * x * (3.0 - 2.0 * x), 0.5);
-}
-void main() {
-  vec3 c = uColors[0];
-  c = mix(c, uColors[1], seg(uStops[0], uStops[1], vT));
-  c = mix(c, uColors[2], seg(uStops[1], uStops[2], vT));
-  c = mix(c, uColors[3], seg(uStops[2], uStops[3], vT));
-  c = mix(c, uFog, uVeil);
-  gl_FragColor = vec4(dither(c * uGain), 1.0);
 }
 `;
 
@@ -71,7 +39,6 @@ const SKY_TYPES: Record<SkyKind, number> = { stars: 0, sunset: 1, clouds: 2, aur
 
 const SKY_FRAGMENT = /* glsl */ `
 uniform float uTime;
-uniform float uGain;
 uniform float uVeil;
 uniform vec3 uHorizon;
 uniform vec3 uGround;
@@ -200,22 +167,23 @@ void main() {
   // Below the horizon: haze into the ground colour (the floor is drawn over this).
   col = mix(col, uGround, smoothstep(0.0, -0.2, d.y));
   col = mix(col, uHorizon, uVeil);
-  gl_FragColor = vec4(dither(col * uGain), 1.0);
+  gl_FragColor = vec4(dither(col), 1.0);
 }
 `;
 
-/** The object that draws the background. Add `object` to the scene. */
+/** The object that draws the sky. Add `object` to the scene. */
 export interface Backdrop {
   readonly object: THREE.Object3D;
-  /** Switch to a preset (cheap; sky shaders compile on first use). */
+  /** Switch to a preset (cheap; sky shaders compile on first use, or ahead of time through `materials`). */
   setPreset(preset: BackgroundPreset): void;
   /**
-   * Per-frame/per-change parameters.
+   * Per-frame parameters.
    * @param time seconds, drives twinkle and drift
-   * @param gain display-space multiplier from exposure (1 = colours exactly as authored)
-   * @param veil 0..1 how much fog hides the backdrop
+   * @param veil 0..1 how much fog hides the sky
    */
-  setParams(time: number, gain: number, veil: number): void;
+  setParams(time: number, veil: number): void;
+  /** One material per sky kind, so they can be compiled before they are first shown. */
+  materials(): THREE.Material[];
   dispose(): void;
 }
 
@@ -223,37 +191,10 @@ export function createBackdrop(): Backdrop {
   const object = new THREE.Group();
   object.name = 'backdrop';
 
-  // Full-screen triangle for gradients and solids.
-  const triangle = new THREE.BufferGeometry();
-  triangle.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-  const gradientUniforms = {
-    uColors: { value: Array.from({ length: MAX_STOPS }, () => new THREE.Vector3()) },
-    uStops: { value: [0, 1, 1, 1] },
-    uFog: { value: new THREE.Vector3() },
-    uVeil: { value: 0 },
-    uGain: { value: 1 },
-  };
-  const gradientMaterial = new THREE.ShaderMaterial({
-    name: 'backdrop-gradient',
-    uniforms: gradientUniforms,
-    vertexShader: GRADIENT_VERTEX,
-    fragmentShader: GRADIENT_FRAGMENT,
-    depthTest: false,
-    depthWrite: false,
-    fog: false,
-    toneMapped: false,
-  });
-  const gradientMesh = new THREE.Mesh(triangle, gradientMaterial);
-  gradientMesh.frustumCulled = false;
-  gradientMesh.renderOrder = RENDER_ORDER;
-  gradientMesh.matrixAutoUpdate = false;
-  object.add(gradientMesh);
-
   // Inverted sphere for skies; one material per sky type, created on demand.
   const sphere = new THREE.IcosahedronGeometry(1, 3);
   const skyUniforms = {
     uTime: { value: 0 },
-    uGain: { value: 1 },
     uVeil: { value: 0 },
     uHorizon: { value: new THREE.Vector3() },
     uGround: { value: new THREE.Vector3() },
@@ -264,7 +205,6 @@ export function createBackdrop(): Backdrop {
   skyMesh.frustumCulled = false;
   skyMesh.renderOrder = RENDER_ORDER;
   skyMesh.matrixAutoUpdate = false;
-  skyMesh.visible = false;
   object.add(skyMesh);
 
   function skyMaterial(kind: SkyKind): THREE.ShaderMaterial {
@@ -295,36 +235,21 @@ export function createBackdrop(): Backdrop {
   return {
     object,
     setPreset(preset) {
-      const isSky = (preset.kind === 'sky' || preset.kind === 'place') && preset.sky !== undefined;
-      skyMesh.visible = isSky;
-      gradientMesh.visible = !isSky;
-      if (isSky) {
-        skyMesh.material = skyMaterial(preset.sky!);
-        setVector(skyUniforms.uHorizon.value, preset.fog);
-        setVector(skyUniforms.uGround.value, preset.ground ?? preset.fog);
-        skyUniforms.uCloudCover.value = preset.cloudCover ?? DEFAULT_CLOUD_COVER;
-      } else {
-        const stops = preset.stops;
-        for (let i = 0; i < MAX_STOPS; i++) {
-          const stop = stops[Math.min(i, stops.length - 1)]!;
-          setVector(gradientUniforms.uColors.value[i]!, stop.color);
-          gradientUniforms.uStops.value[i] = i < stops.length ? stop.at : 1;
-        }
-        setVector(gradientUniforms.uFog.value, preset.fog);
-      }
+      skyMesh.material = skyMaterial(preset.sky);
+      setVector(skyUniforms.uHorizon.value, preset.fog);
+      setVector(skyUniforms.uGround.value, preset.ground);
+      skyUniforms.uCloudCover.value = preset.cloudCover ?? DEFAULT_CLOUD_COVER;
     },
-    setParams(time, gain, veil) {
+    setParams(time, veil) {
       // Wrap so float precision in the shader stays good for hours.
       skyUniforms.uTime.value = time % 3600;
-      skyUniforms.uGain.value = gain;
       skyUniforms.uVeil.value = veil;
-      gradientUniforms.uGain.value = gain;
-      gradientUniforms.uVeil.value = veil;
+    },
+    materials() {
+      return (Object.keys(SKY_TYPES) as SkyKind[]).map(skyMaterial);
     },
     dispose() {
-      triangle.dispose();
       sphere.dispose();
-      gradientMaterial.dispose();
       for (const material of skyMaterials.values()) material.dispose();
       skyMaterials.clear();
       object.removeFromParent();

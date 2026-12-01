@@ -1,6 +1,7 @@
 /**
- * Pure helpers for the music drawer: text for the pill and the track rows,
- * and the level-bar heights computed from the audio engine's levels.
+ * Pure helpers for the music drawer: the two tabs and their album groups,
+ * text for the pill and the track rows, and the level-bar heights computed
+ * from the audio engine's levels.
  */
 import { DEFAULT_BPM } from '../../../config';
 import type { AudioLevels, AudioStatus, SongDef } from '../../../types';
@@ -19,18 +20,48 @@ export function formatBpm(bpm: number | undefined): string {
   return bpm !== undefined && Number.isFinite(bpm) && bpm > 0 ? String(Math.round(bpm)) : '';
 }
 
-/** Second line of a track row: its vibe, artist, or where it came from. */
+/** The drawer's tabs: the band's recordings (library files) and the synthesised built-ins. */
+export type MusicTab = 'band' | 'synth';
+
+/** The tab a song is listed under. */
+export function tabOf(song: Pick<SongDef, 'source'>): MusicTab {
+  return song.source === 'builtin' ? 'synth' : 'band';
+}
+
+export interface AlbumGroup {
+  /** Album title ('' for songs that name none). */
+  album: string;
+  year: number | undefined;
+  songs: SongDef[];
+}
+
+/**
+ * Songs grouped by album (their `category`), newest album first. Albums
+ * without a year, and songs without an album, follow in catalogue order.
+ * Songs keep their catalogue order inside an album.
+ */
+export function groupByAlbum(songs: readonly SongDef[]): AlbumGroup[] {
+  const groups = new Map<string, AlbumGroup>();
+  for (const song of songs) {
+    const album = song.category?.trim() ?? '';
+    let group = groups.get(album);
+    if (!group) groups.set(album, (group = { album, year: undefined, songs: [] }));
+    group.songs.push(song);
+    if (song.year !== undefined && (group.year === undefined || song.year > group.year)) group.year = song.year;
+  }
+  // Array.prototype.sort is stable, so equal years keep catalogue order.
+  return [...groups.values()].sort((a, b) => (b.year ?? -Infinity) - (a.year ?? -Infinity));
+}
+
+/** One line about a song for the drawer's header: its vibe, artist and album. */
 export function songVibe(song: SongDef): string {
-  const parts = [song.vibe, song.artist].filter((p): p is string => typeof p === 'string' && p.trim() !== '');
-  if (parts.length) return parts.join(' · ');
-  if (song.source === 'upload') return 'Your upload';
-  if (song.source === 'library') return 'From the library';
-  return '';
+  const album = song.source === 'builtin' ? undefined : song.category;
+  return [song.vibe, song.artist, album].filter((p): p is string => typeof p === 'string' && p.trim() !== '').join(' · ');
 }
 
 export interface MusicSummaryInput {
   song: SongDef | undefined;
-  /** The chosen id (may be set while `song` is unknown, e.g. a missing upload). */
+  /** The chosen id (may be set while `song` is unknown, e.g. a file that has since been removed). */
   songId: string | null;
   status: AudioStatus;
   muted: boolean;

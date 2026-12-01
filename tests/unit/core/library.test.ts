@@ -61,10 +61,10 @@ describe('scene library', () => {
 
   it('returns independent copies and sanitises titles and documents', () => {
     const { lib } = setup();
-    lib.save({ title: ' hi\n there ', thumbnail: THUMB, document: { ...doc('x'), scene: { ...emptyDocument().scene, fog: 50 } } });
+    lib.save({ title: ' hi\n there ', thumbnail: THUMB, document: { ...doc('x'), scene: { ...emptyDocument().scene, cameraLoopHeight: 50 } } });
     const first = lib.list()[0];
     expect(first.title).toBe('hi there');
-    expect(first.document.scene.fog).toBe(1);
+    expect(first.document.scene.cameraLoopHeight).toBe(12);
     first.document.title = 'mutated';
     expect(lib.list()[0].document.title).toBe('x');
   });
@@ -172,19 +172,21 @@ describe('prefs', () => {
   it('loads defaults, validates and merges', () => {
     const storage = new FakeStorage();
     expect(loadPrefs(storage)).toEqual(defaultPrefs());
-    const p = savePrefs({ mode: 'grab', volume: 3, seenHints: { intro: true } }, storage);
-    expect(p).toMatchObject({ mode: 'grab', volume: 1, seenHints: { intro: true } });
+    const p = savePrefs({ quality: 'high', volume: 3, seenHints: { intro: true } }, storage);
+    expect(p).toMatchObject({ quality: 'high', volume: 1, seenHints: { intro: true } });
     savePrefs({ quality: 'nope' as never, muted: true, seenHints: { drag: true } }, storage);
-    expect(loadPrefs(storage)).toEqual({ ...defaultPrefs(), mode: 'grab', volume: 1, muted: true, seenHints: { intro: true, drag: true } });
+    expect(loadPrefs(storage)).toEqual({ ...defaultPrefs(), quality: 'high', volume: 1, muted: true, seenHints: { intro: true, drag: true } });
   });
 
   it('survives corrupted and hostile data', () => {
     const storage = new FakeStorage();
     storage.data.set(PREFS_KEY, '{oops');
     expect(loadPrefs(storage)).toEqual(defaultPrefs());
-    storage.data.set(PREFS_KEY, '{"__proto__":{"x":1},"mode":"look","volume":"loud","seenHints":{"__proto__":true,"ok":true,"bad":"yes"}}');
+    storage.data.set(PREFS_KEY, '{"__proto__":{"x":1},"mode":"look","quality":"low","volume":"loud","seenHints":{"__proto__":true,"ok":true,"bad":"yes"}}');
     const p = loadPrefs(storage);
-    expect(p.mode).toBe('look');
+    expect(p.quality).toBe('low');
+    // 'mode' (the Look / Grab / Both preference of older versions) is no longer read.
+    expect(Object.keys(p).sort()).toEqual(Object.keys(defaultPrefs()).sort());
     expect(p.volume).toBe(defaultPrefs().volume);
     expect(p.seenHints).toEqual({ ok: true });
     expect(Object.getPrototypeOf(p.seenHints)).toBe(Object.prototype);

@@ -165,7 +165,6 @@ const ICON_PATHS = {
   pause:
     '<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
   scene: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="15.5" cy="10" r="1.7"/><path d="M3.8 16l4.7-4 3.8 3 2.6-1.8 5.3 3.6"/>',
-  upload: '<path d="M12 15.5V5M8 9l4-4 4 4M5 15.5v2.8A1.7 1.7 0 0 0 6.7 20h10.6a1.7 1.7 0 0 0 1.7-1.7v-2.8"/>',
   download: '<path d="M12 4.5V15M8 11l4 4 4-4M5 15.5v2.8A1.7 1.7 0 0 0 6.7 20h10.6a1.7 1.7 0 0 0 1.7-1.7v-2.8"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/>',
   warn: '<path d="M12 4.2L21 19.5H3z"/><path d="M12 10v4.2M12 16.9h.01"/>',

@@ -172,7 +172,7 @@ export function createAudioEngine(deps: Pick<AssetRegistry, 'loadSong' | 'getSon
     let bpm = def?.bpm ?? (source.kind === 'pattern' ? source.pattern.bpm : undefined);
     if (bpm === undefined) {
       // TEMPO-DETECTOR HOOK: this song has no known tempo. Estimate it from the decoded audio and
-      // let the registry remember it (uploads persist it); fall back to the default tempo when no beat stands out.
+      // let the registry remember it for this session; fall back to the default tempo when no beat stands out.
       let estimate: number | null = null;
       try {
         estimate = detectBufferBpm(buffer)?.bpm ?? null;

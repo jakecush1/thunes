@@ -550,7 +550,6 @@ function builtin(slug: string, title: string, vibe: string, pattern: SongPattern
     source: 'builtin',
     category: 'Built-in',
     title,
-    artist: 'Thunes',
     vibe,
     bpm: pattern.bpm,
     duration: (pattern.bars * 4 * 60) / pattern.bpm,
@@ -558,7 +557,7 @@ function builtin(slug: string, title: string, vibe: string, pattern: SongPattern
   };
 }
 
-/** The placeholder songs, in list order. 'builtin:night-drive' is the app's default song. */
+/** The synthesised songs, in list order. 'builtin:night-drive' is the song of a scene that names none. */
 export const BUILTIN_SONGS: SongDef[] = [
   builtin('night-drive', 'Neon Night Drive', 'Synthwave', nightDrive),
   builtin('mirrorball-lemonade', 'Mirrorball Lemonade', 'Disco-funk', mirrorball),

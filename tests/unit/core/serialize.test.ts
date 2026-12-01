@@ -31,7 +31,7 @@ function fullDocument(): SceneDocument {
     dancers.push({
       id: `dancer-${i}`,
       characterId: `library:char-${i}`,
-      danceId: `upload:dance.${i}`,
+      danceId: `library:dance.${i}`,
       x: r2(-3 + i * 0.85),
       z: r2(-1.25 - i * 0.1),
       y: 0.35,
@@ -65,17 +65,7 @@ function fullDocument(): SceneDocument {
     title: 'Full house — 🎉 party',
     dancers,
     scene: {
-      background: 'custom',
-      backgroundColor: '#010203',
-      floorStyle: 'checker',
-      floorColor: '#ffeedd',
-      brightness: 1.4,
-      exposure: 1.8,
-      fog: 0.55,
-      strobeIntensity: 0.6,
-      strobeBpm: 128,
-      strobeSync: false,
-      strobeDivision: 2,
+      background: 'forest',
       cameraLoop: true,
       cameraLoopPeriod: 40,
       cameraLoopHeight: 3.3,
@@ -110,7 +100,7 @@ describe('sanitizeDocument', () => {
         [1, 2],
         { id: 'b', characterId: 5, danceId: 'has space' },
       ],
-      scene: { fog: -Infinity, floorStyle: 7, strobeDivision: 8, backgroundColor: '#GGGGGG', brightness: 1.5 },
+      scene: { cameraLoopHeight: -Infinity, cameraLoop: 7, background: '#GGGGGG', cameraLoopDistance: 15, fog: 0.5, floorStyle: 'grid' },
       audio: { songId: 3, beatSync: 'no' },
       camera: { position: [0, Number.NaN, 0], target: [0, 0, 0] },
     });
@@ -118,7 +108,7 @@ describe('sanitizeDocument', () => {
     expect(doc.dancers).toHaveLength(2);
     expect(doc.dancers[0]).toMatchObject({ id: 'a', x: 0, y: 0, scale: 1, speed: 3, tint: null, warpMode: 'wave', mirror: false, rotation: 40 });
     expect(doc.dancers[1]).toMatchObject({ id: 'b', characterId: FALLBACK_CHARACTER_ID, danceId: FALLBACK_DANCE_ID });
-    expect(doc.scene).toEqual({ ...SCENE_DEFAULTS, brightness: 1.5 });
+    expect(doc.scene).toEqual({ ...SCENE_DEFAULTS, cameraLoopDistance: 15 });
     expect(doc.audio).toEqual({ songId: AUDIO_DEFAULTS.songId, beatSync: AUDIO_DEFAULTS.beatSync });
     expect(doc.camera).toEqual(DEFAULT_CAMERA);
   });
@@ -161,14 +151,14 @@ describe('sanitizeDocument', () => {
   });
 
   it('ignores prototype-pollution keys', () => {
-    const json = '{"__proto__":{"polluted":1},"constructor":{"prototype":{"polluted":1}},"title":"ok","dancers":[{"__proto__":{"x":5},"constructor":1,"id":"a","x":1}],"scene":{"__proto__":{"fog":1}}}';
+    const json = '{"__proto__":{"polluted":1},"constructor":{"prototype":{"polluted":1}},"title":"ok","dancers":[{"__proto__":{"x":5},"constructor":1,"id":"a","x":1}],"scene":{"__proto__":{"cameraLoop":true}}}';
     const doc = sanitizeDocument(JSON.parse(json));
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(Object.getPrototypeOf(doc)).toBe(Object.prototype);
     expect(Object.keys(doc).sort()).toEqual(['audio', 'camera', 'dancers', 'scene', 'title', 'version']);
     expect(doc.dancers[0].x).toBe(1);
     expect(Object.keys(doc.dancers[0]).sort()).toEqual(Object.keys({ ...DANCER_DEFAULTS, id: '', characterId: '', danceId: '' }).sort());
-    expect(doc.scene.fog).toBe(SCENE_DEFAULTS.fog);
+    expect(doc.scene.cameraLoop).toBe(SCENE_DEFAULTS.cameraLoop);
     expect(Object.prototype.hasOwnProperty.call(doc.dancers[0], 'constructor')).toBe(false);
   });
 

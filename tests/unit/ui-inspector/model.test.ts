@@ -12,7 +12,7 @@ import {
   TAB_RESET_KEYS,
   WARP_SLIDERS,
 } from '../../../src/ui/panels/inspector/model';
-import { categoryOptions, filterItems, lastUsedDance, summarizeUpload } from '../../../src/ui/panels/picker/model';
+import { categoryOptions, filterItems, lastUsedDance } from '../../../src/ui/panels/picker/model';
 
 describe('inspector model', () => {
   it('builds every slider from the config fields', () => {
@@ -58,43 +58,25 @@ describe('picker model', () => {
     { id: 'builtin:a', name: 'Two-Step Groove', source: 'builtin', category: 'Groove' },
     { id: 'builtin:b', name: 'Robot', source: 'builtin', category: 'Silly' },
     { id: 'builtin:c', name: 'Knee Bounce', source: 'builtin', category: 'Groove' },
-    { id: 'upload:x', name: 'My Robot Walk', source: 'upload', category: 'Silly' },
+    { id: 'library:x', name: 'My Robot Walk', source: 'library', category: 'Silly' },
   ];
 
-  it('lists categories with counts and an uploads chip', () => {
+  it('lists categories with counts', () => {
     expect(categoryOptions(items)).toEqual([
       { value: 'all', label: 'All', count: 4 },
       { value: 'cat:Groove', label: 'Groove', count: 2 },
-      { value: 'cat:Silly', label: 'Silly', count: 1 },
-      { value: 'uploads', label: 'My uploads', count: 1 },
+      { value: 'cat:Silly', label: 'Silly', count: 2 },
     ]);
     expect(categoryOptions(items.slice(0, 2)).map((o) => o.value)).toEqual(['all', 'cat:Groove', 'cat:Silly']);
   });
 
   it('filters by category and every search word, ignoring case and accents', () => {
-    expect(filterItems(items, 'all', 'robot').map((i) => i.id)).toEqual(['builtin:b', 'upload:x']);
-    expect(filterItems(items, 'uploads', '').map((i) => i.id)).toEqual(['upload:x']);
+    expect(filterItems(items, 'all', 'robot').map((i) => i.id)).toEqual(['builtin:b', 'library:x']);
+    expect(filterItems(items, 'cat:Silly', '').map((i) => i.id)).toEqual(['builtin:b', 'library:x']);
     expect(filterItems(items, 'cat:Groove', '').map((i) => i.id)).toEqual(['builtin:a', 'builtin:c']);
     expect(filterItems(items, 'all', 'GROOVE knee').map((i) => i.id)).toEqual(['builtin:c']);
-    expect(filterItems(items, 'all', 'rôbot walk').map((i) => i.id)).toEqual(['upload:x']);
+    expect(filterItems(items, 'all', 'rôbot walk').map((i) => i.id)).toEqual(['library:x']);
     expect(filterItems(items, 'cat:Silly', 'groove')).toEqual([]);
-  });
-
-  it('summarises an upload report', () => {
-    const empty = { characters: [], dances: [], songs: [], problems: [] };
-    expect(summarizeUpload(empty)).toBe('Nothing was added.');
-    expect(summarizeUpload({ ...empty, characters: [{ id: 'upload:1', source: 'upload', name: 'A' }] })).toBe('Added 1 character.');
-    expect(
-      summarizeUpload({
-        ...empty,
-        characters: [{ id: 'upload:1', source: 'upload', name: 'A' }],
-        dances: [
-          { id: 'upload:2', source: 'upload', name: 'B' },
-          { id: 'upload:3', source: 'upload', name: 'C' },
-        ],
-        problems: [{ file: 'x.txt', reason: 'Not a model.' }],
-      }),
-    ).toBe('Added 1 character and 2 dances. 1 file could not be used.');
   });
 
   it('remembers the dance most recently used on stage', () => {

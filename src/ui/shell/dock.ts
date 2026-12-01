@@ -85,7 +85,7 @@ export function createDock(ctx: UiContext): DockHandle {
   };
 
   scope.add(ctx.watch((s) => [s.dancers, s.ui.selectedId] as const, render, { equals: (a, b) => a[0] === b[0] && a[1] === b[1] }));
-  // Names can change when the catalogue does (uploads, library discovery).
+  // Names can change when the catalogue does (library discovery on the dev server).
   scope.add(
     registry.subscribe(() => {
       for (const pad of pads) pad.key = '';

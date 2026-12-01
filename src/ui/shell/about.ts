@@ -1,4 +1,4 @@
-/** The About and help dialog: what this is, keyboard shortcuts, bring your own assets. */
+/** The About and help dialog: the band, what this is and the keyboard shortcuts. */
 import { APP_NAME, APP_TAGLINE, BAND, MAX_DANCERS } from '../../config';
 import { createModal } from '../components/modal';
 import type { DialogHandle, UiContext } from '../context';
@@ -18,18 +18,11 @@ export function createAboutDialog(_ctx: UiContext): DialogHandle {
     shortcuts.append(h('div', { class: 'about__key' }, keys, h('dd', { text: item.action })));
   }
 
-  const folders = h(
-    'ul',
-    { class: 'about__list' },
-    h('li', {}, h('strong', { text: 'Characters: ' }), 'a humanoid .glb, .gltf or .fbx model in ', h('code', { text: 'public/assets/characters/' })),
-    h('li', {}, h('strong', { text: 'Dances: ' }), 'an animated .glb, .fbx or .bvh file in ', h('code', { text: 'public/assets/dances/' })),
-    h('li', {}, h('strong', { text: 'Music: ' }), 'an .mp3, .wav, .ogg or .m4a file in ', h('code', { text: 'public/assets/music/' })),
-  );
-
   const bandLinks = h(
     'p',
     { class: 'about__links' },
     externalLink(BAND.website, `${BAND.name} website`, icon('external', 'sm'), BAND.websiteLabel),
+    externalLink(BAND.bandcamp, `${BAND.name} on Bandcamp`, icon('note', 'sm'), 'Bandcamp'),
     externalLink(BAND.instagram, `${BAND.name} on Instagram`, icon('instagram', 'sm'), BAND.instagramHandle),
   );
   const band = h(
@@ -49,19 +42,13 @@ export function createAboutDialog(_ctx: UiContext): DialogHandle {
     section(
       'What this is',
       h('p', { class: 'about__text', text: `${APP_TAGLINE} Put up to ${MAX_DANCERS} dancers on the floor, give each one a character and a dance, tune how they move and look, set the scene, and share it with a link.` }),
-      h('p', { class: 'about__text', text: 'Any dance works on any humanoid character: the motion is retargeted on the fly. The built-in characters, dances and music are placeholders generated in code.' }),
+      h('p', { class: 'about__text', text: `Any dance works on any character: the motion is retargeted on the fly. The music is by ${BAND.name}, from their albums on Bandcamp, next to a few synth tracks generated in code.` }),
     ),
     section('Keyboard shortcuts', shortcuts, h('p', { class: 'about__text about__muted', text: 'Shortcuts pause while you type in a field or a dialog is open.' })),
-    section(
-      'Bring your own',
-      h('p', { class: 'about__text', text: 'Drag files anywhere onto the page, or use the upload cards in the pickers. Uploads stay on this device.' }),
-      h('p', { class: 'about__text', text: 'To ship files with the app, drop them into these folders and reload:' }),
-      folders,
-    ),
   );
   const done = h('button', { class: 'btn btn--primary', attrs: { type: 'button' }, text: 'Got it' });
   done.addEventListener('click', () => modal.close());
   modal.actions.append(done);
-  modal.hint.append(h('span', { text: `Logo © ${BAND.name}. Have fun.` }));
+  modal.hint.append(h('span', { text: `Logo and music © ${BAND.name}. Have fun.` }));
   return { open: () => modal.open(), destroy: () => modal.destroy() };
 }

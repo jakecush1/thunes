@@ -3,7 +3,7 @@
  * modal" (#picker, modal--lg).
  *
  *   head    Characters | Dances tabs (with counts), search, close; category chips
- *   body    upload report, card grid (upload card first; thumbnails load as cards scroll into view)
+ *   body    card grid (thumbnails load as cards scroll into view)
  *   foot    what the choice will do, Cancel, the primary action
  *
  * Purposes (PickerRequest):
@@ -15,18 +15,17 @@
  * or the primary button) confirms.
  */
 import './picker.css';
-import { CHARACTER_EXTENSIONS, DANCE_EXTENSIONS } from '../../assets/formats';
 import { FALLBACK_DANCE_ID, MAX_DANCERS } from '../../config';
-import type { CharacterDef, DanceDef, DancerState, UploadReport } from '../../types';
-import { createButton, createIconButton } from '../components/button';
-import { createCard, createUploadCard } from '../components/cards';
+import type { CharacterDef, DanceDef, DancerState } from '../../types';
+import { createButton } from '../components/button';
+import { createCard } from '../components/cards';
 import type { CardHandle } from '../components/cards';
 import { createChips, createTextField } from '../components/choice';
 import { createModal } from '../components/modal';
 import { createTabs } from '../components/tabs';
 import type { PickerHandle, PickerRequest, UiContext } from '../context';
-import { append, createScope, h, icon } from '../dom';
-import { ALL, categoryOptions, filterItems, isUpload, lastUsedDance, summarizeUpload } from './picker/model';
+import { createScope, h, icon } from '../dom';
+import { ALL, categoryOptions, filterItems, lastUsedDance } from './picker/model';
 
 type PickerTab = 'characters' | 'dances';
 
@@ -35,10 +34,7 @@ interface GridEntry {
   card: CardHandle;
   /** Starts loading the thumbnail (called once, when the card scrolls into view). */
   load: () => void;
-  extra: { destroy(): void }[];
 }
-
-const accept = (extensions: readonly string[]) => extensions.map((e) => `.${e}`).join(',');
 
 export function mountPicker(ctx: UiContext, _host: HTMLElement): PickerHandle {
   const { store, registry, thumbnails } = ctx.services;
@@ -51,7 +47,7 @@ export function mountPicker(ctx: UiContext, _host: HTMLElement): PickerHandle {
   let query = '';
   let rememberedDance: string | null = null;
 
-  const modal = createModal({ label: 'Pick a character or a dance', size: 'lg', closeButton: true, className: 'picker', onClose: () => clearReport() });
+  const modal = createModal({ label: 'Pick a character or a dance', size: 'lg', closeButton: true, className: 'picker' });
   const closeButton = modal.headRow.querySelector<HTMLElement>('.modal__close');
   closeButton?.classList.add('picker__close');
   closeButton?.setAttribute('aria-label', 'Close picker');
@@ -99,22 +95,13 @@ export function mountPicker(ctx: UiContext, _host: HTMLElement): PickerHandle {
   modal.head.append(h('div', { class: 'modal__row' }, chips.el));
 
   // ── Body ──
-  const reportEl = h('div', { class: 'picker__report', attrs: { role: 'status', 'aria-live': 'polite' } });
-  reportEl.hidden = true;
   const grids: Record<PickerTab, HTMLElement> = {
     characters: h('div', { class: 'card-grid', attrs: { role: 'group', 'aria-label': 'Characters' } }),
     dances: h('div', { class: 'card-grid', attrs: { role: 'group', 'aria-label': 'Dances' } }),
   };
   tabs.panels.characters.append(grids.characters);
   tabs.panels.dances.append(grids.dances);
-  modal.body.append(reportEl, tabs.panels.characters, tabs.panels.dances);
-
-  const fileInput = h('input', { class: 'sr-only', attrs: { type: 'file', multiple: true, tabindex: -1, 'aria-hidden': 'true' } });
-  modal.dialog.append(fileInput);
-  const uploadCards: Record<PickerTab, { el: HTMLButtonElement; destroy(): void }> = {
-    characters: createUploadCard({ title: 'Upload your own', meta: '.glb, .gltf or .fbx · humanoid rig', onClick: () => chooseFiles('characters') }),
-    dances: createUploadCard({ title: 'Upload a dance', meta: '.glb, .fbx, .bvh or .json animation', onClick: () => chooseFiles('dances') }),
-  };
+  modal.body.append(tabs.panels.characters, tabs.panels.dances);
 
   // ── Foot ──
   const hintText = h('span');
@@ -146,7 +133,7 @@ export function mountPicker(ctx: UiContext, _host: HTMLElement): PickerHandle {
   const entries: Record<PickerTab, GridEntry[]> = { characters: [], dances: [] };
   const listFor = (tab: PickerTab): (CharacterDef | DanceDef)[] => (tab === 'characters' ? registry.listCharacters() : registry.listDances());
   const metaFor = (tab: PickerTab, def: CharacterDef | DanceDef): string => {
-    const base = isUpload(def) ? 'Your upload' : (def.category ?? '');
+    const base = def.category ?? '';
     if (tab === 'dances') {
       const dance = def as DanceDef;
       const length = dance.beats ? `${dance.beats} beats` : '';
@@ -159,7 +146,6 @@ export function mountPicker(ctx: UiContext, _host: HTMLElement): PickerHandle {
     for (const entry of entries[tab]) {
       observer?.unobserve(entry.card.el);
       entry.card.destroy();
-      for (const extra of entry.extra) extra.destroy();
     }
     entries[tab] = [];
   }
@@ -171,7 +157,7 @@ export function mountPicker(ctx: UiContext, _host: HTMLElement): PickerHandle {
     clearGrid(tab);
     const all = listFor(tab);
     const items = filterItems(all, category[tab], query);
-    const nodes: HTMLElement[] = [uploadCards[tab].el];
+    const nodes: HTMLElement[] = [];
     items.forEach((def, index) => {
       const card = createCard({
         title: def.name,
@@ -183,29 +169,14 @@ export function mountPicker(ctx: UiContext, _host: HTMLElement): PickerHandle {
       });
       card.el.dataset.id = def.id;
       const load = () => card.setThumb(tab === 'characters' ? thumbnails.character(def.id) : thumbnails.dance(def.id));
-      const entry: GridEntry = { id: def.id, card, load, extra: [] };
+      const entry: GridEntry = { id: def.id, card, load };
       if (observer) {
         loaders.set(card.el, load);
         observer.observe(card.el);
       } else {
         load();
       }
-      if (isUpload(def)) {
-        const remove = createIconButton({
-          icon: 'trash',
-          label: `Delete ${def.name}`,
-          tip: false,
-          size: 'sm',
-          variant: 'ghost',
-          round: true,
-          className: 'picker__delete',
-          onClick: () => void deleteUpload(def),
-        });
-        entry.extra.push(remove);
-        nodes.push(h('div', { class: 'picker__item' }, card.el, remove.el));
-      } else {
-        nodes.push(card.el);
-      }
+      nodes.push(card.el);
       entries[tab].push(entry);
     });
     if (items.length === 0) {
@@ -214,8 +185,8 @@ export function mountPicker(ctx: UiContext, _host: HTMLElement): PickerHandle {
     }
     grids[tab].replaceChildren(...nodes);
     if (active && !active.isConnected) {
-      const again = entries[tab].find((e) => e.id === focusedId)?.card.el ?? uploadCards[tab].el;
-      again.focus({ preventScroll: true });
+      const again = entries[tab].find((e) => e.id === focusedId) ?? entries[tab][0];
+      again?.card.el.focus({ preventScroll: true });
     }
   }
 
@@ -313,80 +284,6 @@ export function mountPicker(ctx: UiContext, _host: HTMLElement): PickerHandle {
     modal.close();
   }
 
-  // ── Uploads ──
-  let uploadTab: PickerTab = 'characters';
-  function chooseFiles(tab: PickerTab): void {
-    uploadTab = tab;
-    fileInput.accept = accept(tab === 'characters' ? CHARACTER_EXTENSIONS : DANCE_EXTENSIONS);
-    fileInput.click();
-  }
-  scope.on(fileInput, 'change', () => {
-    const files = Array.from(fileInput.files ?? []);
-    fileInput.value = '';
-    if (files.length > 0) void upload(files, uploadTab);
-  });
-
-  function clearReport(): void {
-    reportEl.hidden = true;
-    reportEl.replaceChildren();
-  }
-
-  function showReport(summary: string, report: UploadReport | null): void {
-    const dismiss = h('button', { class: 'btn btn--icon btn--sm btn--ghost btn--round', attrs: { type: 'button', 'aria-label': 'Dismiss upload report' } }, icon('close', 'sm'));
-    dismiss.addEventListener('click', () => clearReport());
-    const added = report ? [...report.characters.map((c) => `Character: ${c.name}`), ...report.dances.map((d) => `Dance: ${d.name}`), ...report.songs.map((s) => `Song: ${s.title}`)] : [];
-    reportEl.replaceChildren();
-    append(
-      reportEl,
-      h('div', { class: 'picker__report-head' }, icon(report && report.problems.length > 0 ? 'warn' : 'upload', 'sm'), h('strong', { text: summary }), dismiss),
-      added.length > 0 ? h('ul', { class: 'picker__report-list' }, ...added.map((line) => h('li', { text: line }))) : null,
-      report && report.problems.length > 0
-        ? h(
-            'ul',
-            { class: 'picker__report-list picker__report-list--problems' },
-            ...report.problems.map((p) => h('li', {}, h('b', { text: p.file }), ` ${p.reason}`)),
-          )
-        : null,
-    );
-    reportEl.hidden = false;
-  }
-
-  async function upload(files: File[], tab: PickerTab): Promise<void> {
-    showReport(`Adding ${files.length === 1 ? files[0]!.name : `${files.length} files`}…`, null);
-    let report: UploadReport;
-    try {
-      report = await registry.addUploads(files);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      report = { characters: [], dances: [], songs: [], problems: files.map((f) => ({ file: f.name, reason: message })) };
-    }
-    const summary = summarizeUpload(report);
-    showReport(summary, report);
-    ctx.toast(summary, { kind: report.problems.length > 0 ? 'warn' : 'ok', id: 'picker-upload' });
-    // Select what arrived, so the primary button uses it.
-    const firstCharacter = report.characters[0];
-    const firstDance = report.dances[0];
-    if (firstCharacter && (request.purpose !== 'dance' || tab === 'characters')) pending.characters = firstCharacter.id;
-    if (firstDance && (request.purpose !== 'swap' || tab === 'dances')) pending.dances = firstDance.id;
-    if (modal.isOpen()) renderAll();
-  }
-
-  async function deleteUpload(def: CharacterDef | DanceDef): Promise<void> {
-    const ok = await ctx.confirm({
-      title: `Delete ${def.name}?`,
-      message: 'It is removed from this device. Dancers that use it switch to a placeholder.',
-      confirmLabel: 'Delete',
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      await registry.removeUpload(def.id);
-      ctx.toast(`${def.name} deleted.`, { kind: 'ok', id: 'picker-delete' });
-    } catch (error) {
-      ctx.toast(error instanceof Error ? error.message : 'Could not delete that file.', { kind: 'error' });
-    }
-  }
-
   // ── Keyboard: arrow keys move between cards ──
   scope.on(modal.body, 'keydown', (event) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
@@ -455,7 +352,6 @@ export function mountPicker(ctx: UiContext, _host: HTMLElement): PickerHandle {
       search.set('');
       category.characters = ALL;
       category.dances = ALL;
-      clearReport();
       const tab: PickerTab = next.purpose === 'dance' ? 'dances' : 'characters';
       tabs.select(tab);
       renderAll();
@@ -470,8 +366,6 @@ export function mountPicker(ctx: UiContext, _host: HTMLElement): PickerHandle {
       scope.dispose();
       clearGrid('characters');
       clearGrid('dances');
-      uploadCards.characters.destroy();
-      uploadCards.dances.destroy();
       tabs.destroy();
       search.destroy();
       chips.destroy();

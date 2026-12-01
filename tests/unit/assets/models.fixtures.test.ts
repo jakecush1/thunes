@@ -22,8 +22,8 @@ async function model(file: string): Promise<LoadedModel> {
   return { root: asset.root, animations: asset.clips, format: file.split('.').pop()!.toLowerCase() as ModelFormat };
 }
 
-const characterDef = (name: string): CharacterDef => ({ id: `upload:${name.toLowerCase()}`, source: 'upload', name, url: 'x', format: 'glb' });
-const danceDef = (name: string, extra: Partial<DanceDef> = {}): DanceDef => ({ id: `upload:${name.toLowerCase()}`, source: 'upload', name, url: 'x', format: 'glb', ...extra });
+const characterDef = (name: string): CharacterDef => ({ id: `library:${name.toLowerCase()}`, source: 'library', name, url: 'x', format: 'glb' });
+const danceDef = (name: string, extra: Partial<DanceDef> = {}): DanceDef => ({ id: `library:${name.toLowerCase()}`, source: 'library', name, url: 'x', format: 'glb', ...extra });
 
 function worldOf(node: THREE.Object3D): THREE.Vector3 {
   return new THREE.Vector3().setFromMatrixPosition(node.matrixWorld);

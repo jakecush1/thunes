@@ -111,14 +111,8 @@ async function desktop() {
     await settle(page);
     await shot(page, 'ui-shell/desktop-hud');
 
-    // Mode switch both ways
-    await page.click('.brandbar .seg__item:has(input[value="grab"])');
-    checks.ok((await ui(page)).mode === 'grab', 'mode switch sets ui.mode');
-    await page.evaluate(() => __thunes.store.updateUi({ mode: 'look' }));
-    checks.ok(
-      await page.evaluate(() => document.querySelector('.brandbar input[value="look"]').checked),
-      'mode switch follows the store',
-    );
+    // The brand bar is just the band's logo: dragging always moves dancers or orbits, with no mode to pick.
+    checks.ok((await page.locator('.brandbar .seg').count()) === 0 && (await visible(page, '.brandbar .brandbar__logo')), 'the brand bar shows the logo and no Look / Grab / Both switch');
 
     // Quality and the low-cost glass mode
     await page.click('.toolbar .seg__item:has(input[value="low"])');

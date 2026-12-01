@@ -31,6 +31,10 @@ export interface AssetMeta {
   artist?: string;
   /** Short mood/genre label of a song. */
   vibe?: string;
+  /** Length of a song in seconds (shown in the track list). */
+  duration?: number;
+  /** Release year of a song's album (albums are listed newest first). */
+  year?: number;
 }
 
 /** One file found under public/assets. */
@@ -73,6 +77,8 @@ export const META_LIMITS = {
   bpm: [30, 300],
   height: [0.3, 5],
   beats: [0.25, 4096],
+  duration: [0.1, 36000],
+  year: [1900, 2200],
   name: 80,
   category: 40,
   artist: 80,
@@ -116,6 +122,8 @@ export function sanitizeMeta(raw: unknown): AssetMeta {
   set('title', text(source.title, META_LIMITS.name));
   set('artist', text(source.artist, META_LIMITS.artist));
   set('vibe', text(source.vibe, META_LIMITS.vibe));
+  set('duration', numberIn(source.duration, META_LIMITS.duration));
+  if (Number.isInteger(source.year)) set('year', numberIn(source.year, META_LIMITS.year));
   return meta;
 }
 
@@ -293,6 +301,8 @@ export function discoveredToDefs(list: Partial<DiscoveredAssets>): LibraryDefs {
     }
     def.url = entry.url;
     if (meta.bpm !== undefined) def.bpm = meta.bpm;
+    if (meta.duration !== undefined) def.duration = meta.duration;
+    if (meta.year !== undefined) def.year = meta.year;
     out.songs.push(def);
   }
 

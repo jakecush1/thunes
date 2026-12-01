@@ -1,10 +1,10 @@
 /**
- * Top of the HUD: the brand bar (wordmark + Look/Grab/Both) and the toolbar
+ * Top of the HUD: the brand bar (the band's logo) and the toolbar
  * (undo/redo, save, my scenes, share, snapshot, quality, fullscreen, hide UI,
  * about). On phones the toolbar becomes the "Tools" bottom sheet.
  */
 import { BAND } from '../../config';
-import type { InteractionMode, Quality } from '../../types';
+import type { Quality } from '../../types';
 import { createIconButton } from '../components/button';
 import type { IconButtonHandle } from '../components/button';
 import { createSegmented } from '../components/choice';
@@ -61,18 +61,6 @@ export function createTopbar(ctx: UiContext): TopbarHandle {
   const mod = isApplePlatform(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
 
   // ── Brand bar ──
-  const mode = createSegmented<InteractionMode>({
-    label: 'What dragging does',
-    value: store.getState().ui.mode,
-    options: [
-      { value: 'look', label: 'Look' },
-      { value: 'grab', label: 'Grab' },
-      { value: 'both', label: 'Both' },
-    ],
-    onChange: (value) => store.updateUi({ mode: value }),
-  });
-  scope.add(mode.destroy);
-  mode.el.title = 'Look: drag orbits the camera · Grab: drag moves dancers · Both: drag a dancer to move it, the floor to orbit';
   const toolsToggle: IconButtonHandle = createIconButton({
     icon: 'more',
     label: 'Tools',
@@ -90,8 +78,6 @@ export function createTopbar(ctx: UiContext): TopbarHandle {
     'div',
     { class: 'bar brandbar' },
     brandLink,
-    h('span', { class: 'bar__sep', attrs: { 'aria-hidden': 'true' } }),
-    mode.el,
     toolsToggle.el,
   );
 
@@ -220,7 +206,6 @@ export function createTopbar(ctx: UiContext): TopbarHandle {
   scope.add(ctx.surfaces.register({ id: 'tools', group: 'tools', isOpen: () => toolsOpen, close: () => setToolsOpen(false) }));
 
   // ── Store bindings ──
-  scope.add(ctx.watch((s) => s.ui.mode, (value) => mode.set(value)));
   scope.add(ctx.watch((s) => s.ui.quality, (value) => quality.set(value)));
   const syncHistory = () => {
     undo.disabled = !store.canUndo();

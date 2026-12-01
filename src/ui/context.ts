@@ -71,7 +71,7 @@ export interface UiLayout {
   hud: HTMLElement;
   /** Empty area over the stage centre (.hud__stage) — the empty-stage hint lives here. */
   stage: HTMLElement;
-  /** Layer for modals and full-window overlays (drag-and-drop). Children need pointer-events: auto. */
+  /** Layer for modals and full-window overlays. Children need pointer-events: auto. */
   overlay: HTMLElement;
 }
 
@@ -120,7 +120,6 @@ export type { ConfirmOptions, NumberField, ToastOptions };
 // panels/saveDialog.ts mountSaveDialog     (ctx, host) => DialogHandle                      overlay → a modal--md
 // panels/libraryDialog.ts mountLibraryDialog (ctx, host) => DialogHandle                   overlay → a modal--lg with a card grid
 // panels/shareDialog.ts mountShareDialog   (ctx, host) => DialogHandle                      overlay → a modal--md
-// panels/uploads.ts    mountUploads        (ctx, host) => PanelHandle                       overlay → full-window drop target
 //
 // `host` is a layout-transparent wrapper (display: contents) that the panel
 // appends its root element to. Modals created with createModal() attach to the

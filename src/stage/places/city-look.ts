@@ -61,8 +61,6 @@ export interface CityLook {
   patch<T extends THREE.MeshStandardMaterial>(material: T, envIntensity: number, options: SceneryOptions): T;
   /** Fill the sun-shadow map from the buildings. */
   setShade(boxes: readonly ShadeBox[]): void;
-  /** Follow the brightness slider (1 = as authored). */
-  setBrightness(brightness: number): void;
   dispose(): void;
 }
 
@@ -92,8 +90,8 @@ void main() {
   vec3 sun = normalize(vec3(0.0, 0.105, -1.0));
   float el = max(d.y, 0.0);
   vec3 col = mix(vec3(1.35, 0.74, 0.36), vec3(0.95, 0.5, 0.5), smoothstep(0.0, 0.28, el));
-  col = mix(col, vec3(0.52, 0.4, 0.66), smoothstep(0.18, 0.6, el));
-  col = mix(col, vec3(0.3, 0.3, 0.62), smoothstep(0.45, 1.0, el));
+  col = mix(col, vec3(0.52, 0.43, 0.56), smoothstep(0.18, 0.6, el));
+  col = mix(col, vec3(0.34, 0.33, 0.5), smoothstep(0.45, 1.0, el));
   float sd = max(dot(d, sun), 0.0);
   col += vec3(2.4, 1.15, 0.4) * pow(sd, 7.0);
   col += vec3(5.0, 2.6, 0.9) * pow(sd, 70.0);
@@ -106,7 +104,7 @@ void main() {
   float azimuth = atan(d.x, d.z);
   float skyline = 0.14 + 0.3 * hash11(floor(azimuth * 9.0) + 3.0) * smoothstep(0.2, 0.5, side);
   float city = smoothstep(0.16, 0.3, side) * (1.0 - smoothstep(skyline - 0.01, skyline + 0.01, d.y)) * step(0.0, d.y);
-  vec3 wall = mix(vec3(0.085, 0.07, 0.085), vec3(0.34, 0.2, 0.13), smoothstep(0.3, -1.0, d.z) * 0.6);
+  vec3 wall = mix(vec3(0.085, 0.075, 0.08), vec3(0.34, 0.2, 0.13), smoothstep(0.3, -1.0, d.z) * 0.6);
   col = mix(col, wall, city);
   gl_FragColor = vec4(col, 1.0);
 }
@@ -151,9 +149,16 @@ float citySunlight(vec3 p, vec3 n) {
 }
 `;
 
-/** `lights_fragment_begin` with the stage's directional lights scaled per light, or removed. */
+/**
+ * `lights_fragment_begin` with the stage's lights toned for scenery: the
+ * directional lights scaled per light or removed, and the strongly coloured
+ * hemisphere fill (chosen for the dancers) turned down so walls and kerbs
+ * take their colour from the sunset sky instead.
+ */
 function lightsChunk(mode: SceneryOptions['stageLights']): string {
-  const chunk = THREE.ShaderChunk.lights_fragment_begin;
+  let chunk = THREE.ShaderChunk.lights_fragment_begin;
+  const hemisphere = 'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );';
+  if (chunk.includes(hemisphere)) chunk = chunk.replace(hemisphere, 'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal ) * 0.3;');
   const loopGuard = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
   const lightInfo = 'getDirectionalLightInfo( directionalLight, directLight );';
   if (!chunk.includes(loopGuard) || !chunk.includes(lightInfo)) return chunk;
@@ -180,14 +185,13 @@ export function createCityLook(renderer: THREE.WebGLRenderer): CityLook {
     uCityShade: { value: shade as THREE.Texture },
   };
   const patched: { material: THREE.MeshStandardMaterial; envIntensity: number }[] = [];
-  let brightness = 1;
 
   return {
     env: environment.texture,
     uniforms,
     patch(material, envIntensity, options) {
       material.envMap = environment.texture;
-      material.envMapIntensity = envIntensity * brightness;
+      material.envMapIntensity = envIntensity;
       patched.push({ material, envIntensity });
       const ground = options.stageLights === 'ground';
       material.onBeforeCompile = (shader) => {
@@ -204,7 +208,7 @@ export function createCityLook(renderer: THREE.WebGLRenderer): CityLook {
           /* glsl */ `
           vec3 cityNormal = inverseTransformDirection(normal, viewMatrix);
           float citySun = citySunlight(vCityPos, cityNormal);
-          ${ground ? 'float cityKeyGain = mix(0.34, 1.0, citySun);\nfloat cityRimGain = cityKeyGain * 0.2;' : ''}
+          ${ground ? 'float cityKeyGain = mix(0.34, 1.0, citySun);\nfloat cityRimGain = cityKeyGain * 0.1;' : ''}
           ${lightsChunk(options.stageLights)}
           {
             IncidentLight citySunLight;
@@ -265,12 +269,6 @@ export function createCityLook(renderer: THREE.WebGLRenderer): CityLook {
         shadeData[i * 2 + 1] = Math.round(open[i]! * 255);
       }
       shade.needsUpdate = true;
-    },
-    setBrightness(value) {
-      if (value === brightness) return;
-      brightness = value;
-      uniforms.uCitySun.value.copy(sunBase).multiplyScalar(value);
-      for (const entry of patched) entry.material.envMapIntensity = entry.envIntensity * value;
     },
     dispose() {
       environment.dispose();

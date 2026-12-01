@@ -3,8 +3,7 @@
  * cache of the heavy runtime objects behind each entry.
  *
  * Out of the box it serves the built-in placeholders (all generated in code).
- * File-based assets plug in through `RegistryOptions.loaders`, and the browser
- * upload flow through `RegistryOptions.uploads`.
+ * File-based assets plug in through `RegistryOptions.loaders`.
  */
 import type * as THREE from 'three';
 import { BUILTIN_SONGS } from '../audio/songs';
@@ -20,7 +19,6 @@ import type {
   RetargetRequest,
   SongDef,
   SongSource,
-  UploadReport,
 } from '../types';
 
 /** Loaders for file-based definitions (those with a `url`). */
@@ -31,21 +29,12 @@ export interface RegistryLoaders {
   song?(def: SongDef): Promise<ArrayBuffer>;
 }
 
-/** The browser-upload backend. */
-export interface RegistryUploads {
-  add(files: File[]): Promise<UploadReport>;
-  remove(id: string): Promise<void>;
-  /** Called when a tempo was learned for an uploaded song, so it can be persisted. */
-  setSongBpm?(id: string, bpm: number): void;
-}
-
 export interface RegistryOptions {
   /** Initial catalogue. Defaults to the built-in placeholders. */
   characters?: readonly CharacterDef[];
   dances?: readonly DanceDef[];
   songs?: readonly SongDef[];
   loaders?: RegistryLoaders;
-  uploads?: RegistryUploads;
 }
 
 export interface CatalogueEntries {
@@ -60,9 +49,8 @@ export interface RegistryHandle extends AssetRegistry {
   register(entries: CatalogueEntries): void;
   /** Remove entries by id and drop their cached runtime objects. */
   unregister(ids: readonly string[]): void;
-  /** Install or replace the file loaders / upload backend after construction. */
+  /** Install or replace the file loaders after construction. */
   setLoaders(loaders: RegistryLoaders): void;
-  setUploads(uploads: RegistryUploads | null): void;
 }
 
 export function createRegistry(options: RegistryOptions = {}): RegistryHandle {
@@ -74,7 +62,6 @@ export function createRegistry(options: RegistryOptions = {}): RegistryHandle {
   for (const def of options.songs ?? BUILTIN_SONGS) songs.set(def.id, def);
 
   let loaders: RegistryLoaders = options.loaders ?? {};
-  let uploads: RegistryUploads | null = options.uploads ?? null;
 
   const characterCache = new Map<string, Promise<CharacterAsset>>();
   const danceCache = new Map<string, Promise<DanceAsset>>();
@@ -182,23 +169,7 @@ export function createRegistry(options: RegistryOptions = {}): RegistryHandle {
       const def = songs.get(id);
       if (!def || !Number.isFinite(bpm) || bpm <= 0 || def.bpm === bpm) return;
       songs.set(id, { ...def, bpm });
-      if (def.source === 'upload') uploads?.setSongBpm?.(id, bpm);
       notify();
-    },
-
-    async addUploads(files) {
-      if (uploads) return uploads.add(files);
-      return {
-        characters: [],
-        dances: [],
-        songs: [],
-        problems: files.map((file) => ({ file: file.name, reason: 'Uploads are not available in this build.' })),
-      };
-    },
-
-    async removeUpload(id) {
-      if (!uploads) throw new Error('Uploads are not available in this build.');
-      await uploads.remove(id);
     },
 
     subscribe(listener) {
@@ -241,10 +212,6 @@ export function createRegistry(options: RegistryOptions = {}): RegistryHandle {
 
     setLoaders(next) {
       loaders = next;
-    },
-
-    setUploads(next) {
-      uploads = next;
     },
   };
 

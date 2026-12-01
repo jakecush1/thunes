@@ -1,13 +1,10 @@
-// The asset pipeline in a real browser (lab/assets.html): uploads, persistence
-// across reloads, removal, tempo detection, retargeting between uploaded and
-// built-in assets, and discovery of files dropped into public/assets.
+// The asset pipeline in a real browser (lab/assets.html): the files that ship
+// in public/assets. The example dance scheme, the characters (Jack and Luc are
+// plain meshes that get a skeleton on load), retargeting dances onto them, the
+// band's songs with their sidecar metadata, and discovery of files dropped
+// into public/assets while the dev server runs.
 //
-//   THUNES_FIXTURES=/path/to/fixtures node scripts/e2e/assets.mjs
-//
-// The fixtures folder holds Xbot.glb, Michelle.glb, Soldier.glb,
-// "Samba Dancing.fbx", RobotExpressive.glb and pirouette.bvh. Without
-// THUNES_FIXTURES the model checks are skipped (the generated audio and the
-// folder discovery are still checked).
+//   node scripts/e2e/assets.mjs
 //
 //   --no-watch   skip the dev-server discovery check (it writes a probe file into public/assets/music)
 //
@@ -18,7 +15,6 @@ import net from 'node:net';
 import path from 'node:path';
 import { ROOT, createChecks, frames, imageStats, openPage, shot, startServer, waitForApp } from './harness.mjs';
 
-const FIXTURES = process.env.THUNES_FIXTURES;
 const args = process.argv.slice(2);
 const checks = createChecks();
 
@@ -56,16 +52,6 @@ function clickTrackWav(bpm, seconds, sampleRate = 22050) {
 }
 
 const catalogue = (page) => page.evaluate(() => globalThis.__thunes.lab.catalogue());
-const uploadsOf = (list) => list.filter((entry) => entry.source === 'upload');
-
-/** Uploads through the file input and returns the report of that upload. */
-async function uploadFiles(page, files, timeout = 180000) {
-  const before = await page.evaluate(() => globalThis.__thunes.lab.state.reports.length);
-  await page.setInputFiles('#files', files);
-  await page.waitForFunction((n) => globalThis.__thunes.lab.state.reports.length > n, before, { timeout });
-  return page.evaluate((n) => globalThis.__thunes.lab.state.reports[n], before);
-}
-
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /** Plays a dance on a character in the page and checks that it loads, moves and stays sane. */
@@ -95,117 +81,64 @@ async function checkPlays(page, label, characterId, danceId) {
   return probe;
 }
 
-async function uploadChecks(page, url) {
-  const wav = { name: 'click 120.wav', mimeType: 'audio/wav', buffer: clickTrackWav(120, 16) };
+async function libraryChecks(page) {
   const start = await catalogue(page);
+
+  // — Dances —
   checks.ok(start.dances.some((d) => d.id === 'library:example-side-sway'), 'the example scheme in public/assets/dances is a library dance');
-  checks.ok(uploadsOf(start.characters).length + uploadsOf(start.dances).length + uploadsOf(start.songs).length === 0, 'a fresh profile has no uploads');
-  const example = await checkPlays(page, 'library example on the mannequin', 'builtin:mannequin', 'library:example-side-sway');
+  const example = await checkPlays(page, 'example scheme on the mannequin', 'builtin:mannequin', 'library:example-side-sway');
   if (example) checks.ok(true, 'the example scheme compiles and plays');
 
-  // — Audio —
-  const audioReport = await uploadFiles(page, [wav]);
-  const song = audioReport.songs[0];
-  checks.ok(audioReport.songs.length === 1 && audioReport.problems.length === 0, 'the generated WAV becomes a song', JSON.stringify(audioReport.problems));
-  checks.ok(song && song.id.startsWith('upload:') && song.title === 'Click 120', `the song is titled from the file name (${song?.title})`);
-  checks.ok(song && Math.abs(song.bpm - 120) <= 2, `tempo detected at upload: ${song?.bpm} bpm`);
-  checks.ok(audioReport.persisted === true, 'the upload is persisted');
-  if (song) {
-    const tempo = await page.evaluate((id) => globalThis.__thunes.lab.engineTempo(id), song.id);
-    checks.ok(tempo.status === 'playing', 'the uploaded song plays through the audio engine', JSON.stringify(tempo));
-    checks.ok(tempo.bpm !== null && Math.abs(tempo.bpm - 120) <= 2 && tempo.stored !== null && Math.abs(tempo.stored - 120) <= 2, `engine tempo hook: ${tempo.bpm} bpm, stored ${tempo.stored}`, JSON.stringify(tempo));
-  }
-
-  const ids = { song: song?.id };
-  if (!FIXTURES) {
-    console.log('  skip  THUNES_FIXTURES is not set: model upload checks skipped');
-  } else {
-    const names = ['Xbot.glb', 'Michelle.glb', 'Soldier.glb', 'Samba Dancing.fbx', 'RobotExpressive.glb', 'pirouette.bvh'];
-    const missing = names.filter((name) => !fs.existsSync(path.join(FIXTURES, name)));
-    checks.ok(missing.length === 0, 'all fixtures exist', missing.join(', '));
-    const report = await uploadFiles(page, names.filter((name) => !missing.includes(name)).map((name) => path.join(FIXTURES, name)));
-    console.log(`  characters: ${report.characters.map((d) => `${d.name} [${d.id}]`).join(', ')}`);
-    console.log(`  dances: ${report.dances.map((d) => `${d.name} [${d.id}${d.clip !== undefined ? ` clip=${d.clip}` : ''}]`).join(', ')}`);
-    for (const problem of report.problems) console.log(`  problem: ${problem.file}: ${problem.reason}`);
-    const character = (word) => report.characters.find((d) => d.name.toLowerCase().includes(word));
-    for (const word of ['xbot', 'michelle', 'soldier']) checks.ok(character(word), `${word} becomes a character`);
-    const dancesFrom = (word) => report.dances.filter((d) => `${d.name} ${d.id}`.toLowerCase().includes(word));
-    const michelleDance = dancesFrom('michelle')[0];
-    const fbxDance = dancesFrom('samba dancing')[0] ?? report.dances.find((d) => d.format === 'fbx');
-    const bvhDance = report.dances.find((d) => d.format === 'bvh');
-    checks.ok(michelleDance, "Michelle's clip becomes a dance");
-    checks.ok(fbxDance, "the FBX's clip becomes a dance");
-    const bvhProblem = report.problems.find((p) => p.file === 'pirouette.bvh');
-    checks.ok(Boolean(bvhDance) !== Boolean(bvhProblem), bvhDance ? 'the BVH becomes a dance' : `the BVH is refused with a reason: ${bvhProblem?.reason}`);
-    const robot = report.problems.find((p) => p.file === 'RobotExpressive.glb');
-    checks.ok(robot && robot.reason.length > 20 && /humanoid|bone/i.test(robot.reason), `RobotExpressive is refused readably: ${robot?.reason}`);
-    checks.ok(!report.characters.some((d) => /robot/i.test(d.name)) && !report.dances.some((d) => /robotexpressive/i.test(`${d.name} ${d.url}`)), 'RobotExpressive adds nothing');
-    checks.ok([...report.characters, ...report.dances].every((d) => /^upload:[A-Za-z0-9._-]+$/.test(d.id) || /^upload:[A-Za-z0-9:._-]+$/.test(d.id)), 'ids start with upload:');
-
-    Object.assign(ids, { xbot: character('xbot')?.id, michelle: character('michelle')?.id, soldier: character('soldier')?.id, michelleDance: michelleDance?.id, fbxDance: fbxDance?.id, bvhDance: bvhDance?.id });
-
-    if (ids.xbot) await checkPlays(page, 'built-in groove on uploaded Xbot', ids.xbot, 'builtin:groove');
-    if (ids.soldier) await checkPlays(page, 'library example on uploaded Soldier', ids.soldier, 'library:example-side-sway');
-    if (ids.michelleDance) await checkPlays(page, "Michelle's samba on the built-in mannequin", 'builtin:mannequin', ids.michelleDance);
-    if (ids.fbxDance && ids.michelle) await checkPlays(page, 'FBX samba on uploaded Michelle', ids.michelle, ids.fbxDance);
-    if (ids.fbxDance) await checkPlays(page, 'FBX samba on the built-in robot', 'builtin:robot', ids.fbxDance);
-    if (ids.bvhDance) await checkPlays(page, 'BVH pirouette on the built-in mannequin', 'builtin:mannequin', ids.bvhDance);
-
-    // One contact sheet to look at.
-    const rows = [
-      ids.xbot && { characterId: ids.xbot, danceId: 'builtin:groove' },
-      ids.michelleDance && { characterId: 'builtin:mannequin', danceId: ids.michelleDance },
-      ids.michelle && ids.fbxDance && { characterId: ids.michelle, danceId: ids.fbxDance },
-      ids.soldier && ids.bvhDance && { characterId: ids.soldier, danceId: ids.bvhDance },
-    ].filter(Boolean);
-    if (rows.length > 0) {
-      await page.evaluate((r) => globalThis.__thunes.lab.sheet(r, [0.15, 0.45, 0.75]), rows);
-      await frames(page, 3);
-      await page.evaluate((r) => globalThis.__thunes.lab.sheet(r, [0.15, 0.45, 0.75]), rows);
-      await frames(page, 2);
-      const file = await shot(page.locator('#view'), 'assets/sheet');
-      const stats = await imageStats(page, await page.locator('#view').screenshot());
-      checks.ok(stats.stddev > 6 && stats.distinctColors > 150, 'the contact sheet renders', JSON.stringify(stats));
-      console.log(`  screenshot: ${file}`);
+  // — Characters: Jack and Luc ship as plain meshes and are given a skeleton when they load —
+  const library = start.characters.filter((d) => d.source === 'library');
+  checks.ok(
+    JSON.stringify(library.map((d) => [d.id, d.name])) === JSON.stringify([['library:jack', 'Jack'], ['library:luc', 'Luc']]),
+    'Jack and Luc are library characters, named by their sidecars',
+    JSON.stringify(library),
+  );
+  for (const id of ['library:jack', 'library:luc']) {
+    for (const danceId of ['builtin:groove', 'builtin:hands-up', 'builtin:star-jumps', 'library:example-side-sway']) {
+      const probe = await checkPlays(page, `${danceId} on ${id}`, id, danceId);
+      if (!probe) continue;
+      // Auto-rigged: standing upright in rest, head on top, hands apart at the ends of the arms, left on the left.
+      const rest = probe.rest;
+      checks.ok(
+        rest.Head && rest.Hips && rest.LeftHand && rest.RightHand && rest.Head[1] > rest.Hips[1] && rest.Hips[1] > 0.3 * probe.height && rest.LeftHand[0] - rest.RightHand[0] > 0.5 * probe.height,
+        `${id}: the fitted skeleton stands upright with the arms out (rest pose)`,
+        JSON.stringify(rest),
+      );
     }
   }
+  const rows = [
+    { characterId: 'library:jack', danceId: 'builtin:groove' },
+    { characterId: 'library:jack', danceId: 'builtin:star-jumps' },
+    { characterId: 'library:luc', danceId: 'builtin:hands-up' },
+    { characterId: 'library:luc', danceId: 'builtin:disco-point' },
+  ];
+  await page.evaluate((r) => globalThis.__thunes.lab.sheet(r, [0.15, 0.45, 0.75]), rows);
+  await frames(page, 3);
+  // Rendered twice: the characters' textures are still uploading on the first pass.
+  await page.evaluate((r) => globalThis.__thunes.lab.sheet(r, [0.15, 0.45, 0.75]), rows);
+  await frames(page, 2);
+  const file = await shot(page.locator('#view'), 'assets/sheet');
+  const stats = await imageStats(page, await page.locator('#view').screenshot());
+  checks.ok(stats.stddev > 6 && stats.distinctColors > 150, 'the contact sheet of Jack and Luc renders', JSON.stringify(stats));
+  console.log(`  screenshot: ${file}`);
 
-  // — Persistence —
-  const beforeReload = await catalogue(page);
-  await page.goto(url);
-  await waitForApp(page);
-  const afterReload = await catalogue(page);
-  const key = (c) => JSON.stringify([uploadsOf(c.characters), uploadsOf(c.dances), uploadsOf(c.songs)]);
-  checks.ok(uploadsOf(afterReload.songs).length >= 1 && key(afterReload) === key(beforeReload), `uploads survive a reload (${uploadsOf(afterReload.characters).length} characters, ${uploadsOf(afterReload.dances).length} dances, ${uploadsOf(afterReload.songs).length} songs)`);
-  if (ids.xbot && ids.fbxDance) await checkPlays(page, 'after reload: FBX samba on uploaded Xbot (parsed lazily)', ids.xbot, ids.fbxDance);
-  if (ids.song) {
-    const bytes = await page.evaluate(async (id) => (await globalThis.__thunes.registry.loadSong(id)).data?.byteLength, ids.song);
-    checks.ok(bytes > 100000, `after reload: the stored song bytes load (${bytes} bytes)`);
-  }
-
-  // — Removal —
-  if (ids.song) {
-    await page.evaluate((id) => globalThis.__thunes.registry.removeUpload(id), ids.song);
-    checks.ok(!(await catalogue(page)).songs.some((d) => d.id === ids.song), 'removing a song unregisters it');
-  }
-  if (ids.michelle) {
-    await page.evaluate((id) => globalThis.__thunes.registry.removeUpload(id), ids.michelle);
-    const now = await catalogue(page);
-    checks.ok(!now.characters.some((d) => d.id === ids.michelle), 'removing a character unregisters it');
-    checks.ok(now.dances.some((d) => d.id === ids.michelleDance), 'the dance from the same file stays until it is removed too');
-  }
-  const rest = await catalogue(page);
-  for (const entry of [...uploadsOf(rest.characters), ...uploadsOf(rest.dances), ...uploadsOf(rest.songs)]) {
-    await page.evaluate((id) => globalThis.__thunes.registry.removeUpload(id), entry.id);
-  }
-  const emptied = await catalogue(page);
-  checks.ok(uploadsOf(emptied.characters).length + uploadsOf(emptied.dances).length + uploadsOf(emptied.songs).length === 0, 'every upload can be removed');
-  await page.goto(url);
-  await waitForApp(page);
-  const final = await catalogue(page);
-  checks.ok(uploadsOf(final.characters).length + uploadsOf(final.dances).length + uploadsOf(final.songs).length === 0, 'removed uploads stay removed after a reload');
-  const records = await page.evaluate(() => globalThis.__thunes.registry.uploads.records().length);
-  checks.ok(records === 0, 'no upload records are left in storage', String(records));
+  // — Songs: the band's two albums, described by their sidecars —
+  const band = start.songs.filter((d) => d.source === 'library');
+  const defs = await page.evaluate(() => globalThis.__thunes.registry.listSongs().filter((d) => d.source === 'library'));
+  const albums = [...new Set(defs.map((d) => d.category))].sort();
+  checks.ok(band.length === 32 && JSON.stringify(albums) === JSON.stringify(["It's a par 3", 'Practice']), `the library holds the band's two albums (${band.length} songs)`, albums.join(', '));
+  checks.ok(
+    defs.every((d) => d.artist === 'The Thunes' && d.bpm >= 80 && d.bpm < 160 && d.duration > 20 && Number.isInteger(d.year) && /^\/assets\/music\/.+\.mp3$/.test(d.url)),
+    'every song has an artist, a tempo, a length, a year and an MP3',
+    JSON.stringify(defs.find((d) => !(d.bpm >= 80 && d.bpm < 160 && d.duration > 20))),
+  );
+  checks.ok(defs.some((d) => d.id === 'library:practice-06-trog' && d.title === 'Trog'), 'ids come from the album folder and file name (library:practice-06-trog)');
+  const played = await page.evaluate(() => globalThis.__thunes.lab.engineTempo('library:practice-06-trog', false));
+  const trog = defs.find((d) => d.id === 'library:practice-06-trog');
+  checks.ok(played.status === 'playing' && played.bpm === trog?.bpm && played.stored === null, `a song plays through the audio engine at its sidecar tempo (${played.bpm} bpm), with no detection`, JSON.stringify(played));
 }
 
 /** Dev-server discovery: a file dropped into public/assets appears after an automatic reload, and disappears again. */
@@ -267,10 +200,10 @@ try {
   const url = `${server.url}/lab/assets.html`;
   await session.page.goto(url);
   await waitForApp(session.page);
-  await uploadChecks(session.page, url);
+  await libraryChecks(session.page);
   checks.ok(session.problems.length === 0, 'no console errors or failed requests', session.problems.join(' | '));
 } catch (error) {
-  checks.ok(false, 'the upload checks run to the end', error?.stack ?? String(error));
+  checks.ok(false, 'the library checks run to the end', error?.stack ?? String(error));
   if (session.problems.length > 0) console.log(session.problems.join('\n'));
 } finally {
   await session.close();

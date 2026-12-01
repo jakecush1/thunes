@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration, formatBpm, levelBarHeights, levelStep, LEVEL_FLOOR, LEVEL_STEPS, musicSummary, songVibe } from '../../../src/ui/panels/music/model';
-import { describeUploadReport, listNames } from '../../../src/ui/panels/uploads/report';
+import { formatDuration, formatBpm, groupByAlbum, levelBarHeights, levelStep, LEVEL_FLOOR, LEVEL_STEPS, musicSummary, songVibe, tabOf } from '../../../src/ui/panels/music/model';
 import { alternativeAngles, validateTitle } from '../../../src/ui/panels/saveDialog/angles';
 import { dancerCount, formatRelative } from '../../../src/ui/panels/libraryDialog/relative';
-import { describeLinkLength, findUploadedAssets, hasUploads, uploadWarning } from '../../../src/ui/panels/shareDialog/assets';
-import { BACKDROP_GROUPS, presetsOfKind, sceneSummary, strobeConsentMessage, strobePromptMessage } from '../../../src/ui/panels/scene/model';
+import { describeLinkLength } from '../../../src/ui/panels/shareDialog/link';
+import { BACKDROP_GROUPS, fitView, presetsOfKind, sceneSummary } from '../../../src/ui/panels/scene/model';
 import { BACKGROUNDS } from '../../../src/stage/backgrounds';
 import { SCENE_DEFAULTS } from '../../../src/config';
-import type { SongDef, UploadReport } from '../../../src/types';
+import type { SongDef } from '../../../src/types';
 
 const song = (over: Partial<SongDef> = {}): SongDef => ({ id: 'builtin:x', source: 'builtin', title: 'X', ...over });
 
@@ -24,7 +23,27 @@ describe('music model', () => {
   it('describes a song', () => {
     expect(songVibe(song({ vibe: 'Synthwave' }))).toBe('Synthwave');
     expect(songVibe(song({ vibe: 'Funk', artist: 'Me' }))).toBe('Funk · Me');
-    expect(songVibe(song({ source: 'upload' }))).toBe('Your upload');
+    // A recording names its album; the built-ins' grouping label is not an album.
+    expect(songVibe(song({ source: 'library', artist: 'The Thunes', category: 'Practice' }))).toBe('The Thunes · Practice');
+    expect(songVibe(song({ vibe: 'House', category: 'Built-in' }))).toBe('House');
+    expect(songVibe(song({ source: 'library' }))).toBe('');
+  });
+
+  it('puts recordings and synth tracks in separate tabs', () => {
+    expect(tabOf(song())).toBe('synth');
+    expect(tabOf(song({ source: 'library' }))).toBe('band');
+  });
+
+  it('groups songs by album, newest album first, keeping track order', () => {
+    const lib = (id: string, category?: string, year?: number) => song({ id, source: 'library', category, year });
+    const groups = groupByAlbum([lib('a1', 'Older', 2025), lib('a2', 'Older', 2025), lib('loose'), lib('b1', 'Newer', 2026), lib('c1', 'Undated'), lib('b2', 'Newer')]);
+    expect(groups.map((g) => [g.album, g.year, g.songs.map((s) => s.id)])).toEqual([
+      ['Newer', 2026, ['b1', 'b2']],
+      ['Older', 2025, ['a1', 'a2']],
+      ['', undefined, ['loose']],
+      ['Undated', undefined, ['c1']],
+    ]);
+    expect(groupByAlbum([])).toEqual([]);
   });
 
   it('summarises status for the pill', () => {
@@ -54,31 +73,6 @@ describe('music model', () => {
     expect(levelStep(0)).toBe(0);
     expect(levelStep(1)).toBe(LEVEL_STEPS);
     expect(levelStep(2)).toBe(LEVEL_STEPS);
-  });
-});
-
-describe('upload report', () => {
-  const report = (over: Partial<UploadReport>): UploadReport => ({ characters: [], dances: [], songs: [], problems: [], ...over });
-  it('lists names compactly', () => {
-    expect(listNames(['a'])).toBe('“a”');
-    expect(listNames(['a', 'b'])).toBe('“a” and “b”');
-    expect(listNames(['a', 'b', 'c', 'd', 'e'])).toBe('“a”, “b”, “c” and 2 more');
-  });
-  it('reports what was added and why files were rejected', () => {
-    const notices = describeUploadReport(
-      report({
-        songs: [song({ id: 'upload:1', source: 'upload', title: 'Beat' })],
-        problems: [{ file: 'notes.txt', reason: 'This kind of file is not supported.' }],
-      }),
-    );
-    expect(notices).toEqual([
-      { kind: 'ok', subject: 'songs', message: 'Added 1 song: “Beat”' },
-      { kind: 'warn', subject: 'problems', message: 'notes.txt: This kind of file is not supported.' },
-    ]);
-    const many = describeUploadReport(report({ problems: [1, 2, 3, 4].map((i) => ({ file: `f${i}`, reason: 'Bad.' })) }));
-    expect(many).toHaveLength(1);
-    expect(many[0]!.message).toBe('4 files could not be used: f1 (Bad); f2 (Bad); f3 (Bad); and 1 more.');
-    expect(describeUploadReport(report({}))[0]!.subject).toBe('empty');
   });
 });
 
@@ -123,22 +117,7 @@ describe('library helpers', () => {
 });
 
 describe('share helpers', () => {
-  it('finds uploaded assets', () => {
-    const doc = {
-      dancers: [
-        { characterId: 'upload:a', danceId: 'builtin:groove' },
-        { characterId: 'upload:a', danceId: 'upload:d' },
-        { characterId: 'builtin:mannequin', danceId: 'builtin:groove' },
-      ],
-      audio: { songId: 'upload:s', beatSync: true },
-    } as unknown as Parameters<typeof findUploadedAssets>[0];
-    const refs = findUploadedAssets(doc);
-    expect(refs).toEqual({ characters: ['upload:a'], dances: ['upload:d'], songs: ['upload:s'] });
-    expect(hasUploads(refs)).toBe(true);
-    expect(hasUploads(findUploadedAssets({ dancers: [], audio: { songId: null, beatSync: true } }))).toBe(false);
-  });
-  it('words the warning and length', () => {
-    expect(uploadWarning({ characters: ['Bob'], dances: [], songs: ['Hit'] })).toContain('the character “Bob” and the song “Hit”');
+  it('words the link length', () => {
     expect(describeLinkLength(1234)).toEqual({ text: '1,234 characters', long: false });
     expect(describeLinkLength(5000).long).toBe(true);
   });
@@ -150,13 +129,14 @@ describe('scene helpers', () => {
     expect(total).toBe(BACKGROUNDS.length);
   });
   it('summarises the scene', () => {
-    expect(sceneSummary(SCENE_DEFAULTS, 'Club Haze')).toBe('Club Haze · grid floor');
-    expect(sceneSummary({ ...SCENE_DEFAULTS, cameraLoop: true, floorStyle: 'none', strobeIntensity: 0.4 }, 'Ink')).toBe('Ink · no floor · orbit on · strobe');
+    expect(sceneSummary(SCENE_DEFAULTS, 'Last Light')).toBe('Last Light');
+    expect(sceneSummary({ ...SCENE_DEFAULTS, cameraLoop: true }, 'Forest')).toBe('Forest · orbit on');
   });
-  it('mentions reduced motion only when asked', () => {
-    expect(strobeConsentMessage(false)).not.toMatch(/reduce motion/);
-    expect(strobeConsentMessage(true)).toMatch(/reduce motion/);
-    expect(strobePromptMessage(true)).toMatch(/reduced motion/);
-    expect(strobeConsentMessage(false)).toMatch(/seizures/);
+  it('moves a suggested view back on portrait screens only', () => {
+    const view = { position: [0, 2, 10] as [number, number, number], target: [0, 1, 0] as [number, number, number] };
+    expect(fitView(view, 16 / 9)).toBe(view);
+    const tall = fitView(view, 0.5);
+    expect(tall.target).toEqual(view.target);
+    expect(tall.position[2]).toBeGreaterThan(view.position[2]);
   });
 });

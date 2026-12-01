@@ -16,8 +16,6 @@ export interface Place {
   ownsGround?: boolean;
   /** Per-frame animation. `time` is seconds since the app started. */
   update?(time: number): void;
-  /** Follow the exposure slider for parts drawn without tone mapping. */
-  setGain?(gain: number): void;
   dispose(): void;
 }
 

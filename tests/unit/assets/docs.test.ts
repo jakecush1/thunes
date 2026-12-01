@@ -11,12 +11,20 @@ const text = fs.readFileSync(path.resolve('docs/ADDING-ASSETS.md'), 'utf8');
 const blocks = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((match) => JSON.parse(match[1]!) as Record<string, unknown>);
 
 describe('docs/ADDING-ASSETS.md', () => {
-  it('has a sidecar, a dance scheme and a song pattern example', () => {
-    expect(blocks).toHaveLength(3);
+  it('has a dance sidecar, a song sidecar, a dance scheme and a song pattern example', () => {
+    expect(blocks).toHaveLength(4);
   });
 
-  it('shows a sidecar whose fields are all accepted', () => {
-    const meta = blocks.find((block) => block.format === undefined)!;
+  it('shows a song sidecar whose fields are all accepted', () => {
+    const meta = blocks.find((block) => block.format === undefined && block.title !== undefined)!;
+    const defs = discoveredToDefs({ characters: [], dances: [], music: [{ file: 'music/practice/06-trog.mp3', url: '/assets/music/practice/06-trog.mp3', ext: 'mp3', size: 1, meta }] });
+    expect(defs.problems).toEqual([]);
+    // Every field of the example reaches the catalogue (the album is the song's category).
+    expect(defs.songs[0]).toEqual({ id: 'library:practice-06-trog', source: 'library', url: '/assets/music/practice/06-trog.mp3', ...meta });
+  });
+
+  it('shows a dance sidecar whose fields are all accepted', () => {
+    const meta = blocks.find((block) => block.format === undefined && block.title === undefined)!;
     const defs = discoveredToDefs({ characters: [], dances: [{ file: 'dances/hip_hop-01.fbx', url: '/assets/dances/hip_hop-01.fbx', ext: 'fbx', size: 1, meta }], music: [] });
     expect(defs.problems).toEqual([]);
     expect(defs.dances[0]).toMatchObject({ id: 'library:hip-hop-01', name: meta.name, category: meta.category, bpm: meta.bpm, beats: meta.beats, inPlace: meta.inPlace });

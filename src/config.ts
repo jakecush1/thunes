@@ -16,6 +16,8 @@ export const BAND = {
   websiteLabel: 'thethunes.com',
   instagram: 'https://www.instagram.com/the.thunes/',
   instagramHandle: '@the.thunes',
+  bandcamp: 'https://thethunes.bandcamp.com/',
+  bandcampLabel: 'thethunes.bandcamp.com',
 } as const;
 
 /** Maximum number of dancers on stage at once. */
@@ -92,11 +94,6 @@ export const DANCER_LOOK_FIELDS = {
 
 /** Numeric scene settings. */
 export const SCENE_FIELDS = {
-  brightness: { min: 0, max: 2, step: 0.01, default: 1, unit: '×', digits: 2 },
-  exposure: { min: 0.2, max: 2.5, step: 0.01, default: 1, unit: '×', digits: 2 },
-  fog: { min: 0, max: 1, step: 0.01, default: 0.2, unit: '', digits: 2 },
-  strobeIntensity: { min: 0, max: 1, step: 0.01, default: 0, unit: '', digits: 2 },
-  strobeBpm: { min: 30, max: 180, step: 1, default: 120, unit: 'bpm', digits: 0 },
   cameraLoopPeriod: { min: 4, max: 120, step: 1, default: 24, unit: 's', digits: 0 },
   cameraLoopHeight: { min: 0.2, max: 12, step: 0.1, default: 2.2, unit: 'm', digits: 1 },
   cameraLoopTargetHeight: { min: 0, max: 4, step: 0.1, default: 1, unit: 'm', digits: 1 },
@@ -143,17 +140,7 @@ export const DANCER_DEFAULTS: DancerSettings = {
 };
 
 export const SCENE_DEFAULTS: SceneSettings = {
-  background: 'club',
-  backgroundColor: '#14121f',
-  floorStyle: 'grid',
-  floorColor: null,
-  brightness: SCENE_FIELDS.brightness.default,
-  exposure: SCENE_FIELDS.exposure.default,
-  fog: SCENE_FIELDS.fog.default,
-  strobeIntensity: SCENE_FIELDS.strobeIntensity.default,
-  strobeBpm: SCENE_FIELDS.strobeBpm.default,
-  strobeSync: true,
-  strobeDivision: 1,
+  background: 'lastlight',
   cameraLoop: false,
   cameraLoopPeriod: SCENE_FIELDS.cameraLoopPeriod.default,
   cameraLoopHeight: SCENE_FIELDS.cameraLoopHeight.default,
@@ -170,10 +157,8 @@ export const AUDIO_DEFAULTS: AudioSettings = {
 
 export const UI_DEFAULTS: UiState = {
   selectedId: null,
-  mode: 'both',
   quality: 'medium',
   uiHidden: false,
   entered: false,
-  strobeAllowed: false,
   viewOnly: false,
 };

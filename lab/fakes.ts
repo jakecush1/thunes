@@ -175,8 +175,6 @@ export function createFakeRegistry(): AssetRegistry {
     loadSong: (id) => missing('song', id),
     loadRetargetedClip: (request) => missing('dance', request.danceId),
     setSongBpm() {},
-    addUploads: () => Promise.resolve({ characters: [], dances: [], songs: [], problems: [] }),
-    removeUpload: () => Promise.resolve(),
     subscribe: () => () => {},
   };
 }

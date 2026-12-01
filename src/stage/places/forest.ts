@@ -314,7 +314,7 @@ export async function build(context: StageContext): Promise<Place> {
       broadleaf: [broadleafHero(11, atlas), broadleafHero(23, atlas)],
       conifer: [coniferHero(31, atlas), coniferHero(47, atlas)],
     };
-    const midModels = { broadleaf: [broadleafMid(5, atlas), broadleafMid(17, atlas)], conifer: [coniferMid(7, atlas), coniferMid(19, atlas)] };
+    const midModels = { broadleaf: [broadleafMid(5, atlas), broadleafMid(17, atlas)], conifer: [coniferMid(7, atlas), coniferMid(18, atlas)] };
     const farModels = { broadleaf: [broadleafFar(0, atlas), broadleafFar(1, atlas)], conifer: [coniferFar(0, atlas), coniferFar(1, atlas)] };
     const heroModel = (tree: Tree, index: number) => heroModels[tree.conifer ? 'conifer' : 'broadleaf'][index % 2]!;
 

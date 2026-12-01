@@ -65,16 +65,11 @@
   </head>
   <body>
     <!--
-      Dev-only page for the asset pipeline: lists library files and uploads,
-      uploads files through the registry, and renders contact sheets of
-      character × dance pairs. Driven by scripts/e2e/assets.mjs through
-      window.__thunes.lab (see assets.ts).
+      Dev-only page for the asset pipeline: lists the library files found in
+      public/assets and renders contact sheets of character × dance pairs.
+      Driven by scripts/e2e/assets.mjs through window.__thunes.lab (see assets.ts).
     -->
     <aside>
-      <input id="files" type="file" multiple />
-      <div id="status"></div>
-      <h2>Report</h2>
-      <ul id="report"></ul>
       <h2>Characters</h2>
       <ul id="characters"></ul>
       <h2>Dances</h2>

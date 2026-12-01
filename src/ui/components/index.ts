@@ -31,7 +31,5 @@ export { closeTopModal, confirmDialog, createModal, focusableWithin, isModalOpen
 export type { ConfirmOptions, ModalHandle, ModalOptions, ModalSize } from './modal';
 export { createToastStack } from './toast';
 export type { ToastKind, ToastOptions, ToastStack } from './toast';
-export { createCard, createCardGrid, createThumb, createUploadCard } from './cards';
+export { createCard, createCardGrid, createThumb } from './cards';
 export type { CardGridHandle, CardGridOptions, CardHandle, CardOptions, ThumbHandle } from './cards';
-export { createDropzone, dragHasFiles } from './dropzone';
-export type { DropzoneHandle, DropzoneOptions } from './dropzone';

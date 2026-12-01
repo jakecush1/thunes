@@ -1,76 +1,36 @@
 // Dev-only lab page for the asset pipeline (see assets.html). Everything the
-// e2e script needs is on window.__thunes: the registry, the last upload
-// report and `lab`, a few helpers that pose characters and render contact sheets.
+// e2e script needs is on window.__thunes: the registry and `lab`, a few
+// helpers that pose characters, render contact sheets and play songs.
 import * as THREE from 'three';
 import { createAppRegistry } from '../src/assets';
 import { createAudioEngine } from '../src/audio/engine';
-import type { CharacterInstance, UploadReport } from '../src/types';
+import type { CharacterInstance } from '../src/types';
 
 const registry = createAppRegistry();
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 // ——— Catalogue lists ———
 
-function row(label: string, detail: string, onRemove?: () => void): HTMLLIElement {
+function row(label: string, detail: string): HTMLLIElement {
   const item = document.createElement('li');
   const name = document.createElement('span');
   name.textContent = label;
   const small = document.createElement('small');
   small.textContent = detail;
   item.append(name, small);
-  if (onRemove) {
-    const button = document.createElement('button');
-    button.textContent = 'remove';
-    button.addEventListener('click', onRemove);
-    item.append(button);
-  }
   return item;
 }
 
 function renderLists(): void {
-  const remover = (id: string, source: string): (() => void) | undefined => (source === 'upload' ? () => void registry.removeUpload(id) : undefined);
-  $('characters').replaceChildren(...registry.listCharacters().filter((d) => d.source !== 'builtin').map((d) => row(d.name, d.id, remover(d.id, d.source))));
-  $('dances').replaceChildren(...registry.listDances().filter((d) => d.source !== 'builtin').map((d) => row(d.name, `${d.id}${d.bpm ? ` · ${d.bpm} bpm` : ''}`, remover(d.id, d.source))));
-  $('songs').replaceChildren(...registry.listSongs().filter((d) => d.source !== 'builtin').map((d) => row(d.title, `${d.id}${d.bpm ? ` · ${d.bpm} bpm` : ''}`, remover(d.id, d.source))));
+  $('characters').replaceChildren(...registry.listCharacters().filter((d) => d.source !== 'builtin').map((d) => row(d.name, d.id)));
+  $('dances').replaceChildren(...registry.listDances().filter((d) => d.source !== 'builtin').map((d) => row(d.name, `${d.id}${d.bpm ? ` · ${d.bpm} bpm` : ''}`)));
+  $('songs').replaceChildren(...registry.listSongs().filter((d) => d.source !== 'builtin').map((d) => row(d.title, `${d.id}${d.bpm ? ` · ${d.bpm} bpm` : ''}`)));
   for (const list of ['characters', 'dances', 'songs']) {
     for (const item of Array.from($(list).children)) (item as HTMLElement).dataset.id = item.querySelector('small')?.textContent?.split(' · ')[0] ?? '';
   }
 }
 registry.subscribe(renderLists);
 renderLists();
-
-// ——— Uploads ———
-
-const state: { reports: UploadReport[]; busy: boolean } = { reports: [], busy: false };
-
-async function upload(files: File[]): Promise<UploadReport> {
-  state.busy = true;
-  $('status').textContent = `Adding ${files.length} file(s)…`;
-  try {
-    const report = await registry.addUploads(files);
-    state.reports.push(report);
-    const added = [...report.characters.map((d) => `character: ${d.name}`), ...report.dances.map((d) => `dance: ${d.name}`), ...report.songs.map((d) => `song: ${d.title}${d.bpm ? ` (${d.bpm} bpm)` : ''}`)];
-    const items = added.map((line) => row(line, ''));
-    for (const problem of report.problems) {
-      const item = document.createElement('li');
-      item.className = 'problem';
-      item.textContent = `${problem.file}: ${problem.reason}`;
-      items.push(item);
-    }
-    $('report').replaceChildren(...items);
-    return report;
-  } finally {
-    state.busy = false;
-    $('status').textContent = '';
-  }
-}
-
-const input = $<HTMLInputElement>('files');
-input.addEventListener('change', () => {
-  const files = Array.from(input.files ?? []);
-  input.value = '';
-  if (files.length > 0) void upload(files);
-});
 
 // ——— Scene ———
 
@@ -136,8 +96,6 @@ async function pose(characterId: string, danceId: string, mirror = false): Promi
 }
 
 const lab = {
-  state,
-  upload,
   catalogue() {
     return {
       characters: registry.listCharacters().map((d) => ({ id: d.id, name: d.name, source: d.source })),
@@ -200,16 +158,17 @@ const lab = {
     return { width, height };
   },
   /**
-   * Plays a song through the audio engine as if its tempo were unknown and
-   * reports the tempo the engine detected (the TEMPO-DETECTOR HOOK).
+   * Plays a song through the audio engine and reports the tempo it plays at.
+   * With `forgetTempo` the song's known tempo is hidden, so the engine has to
+   * detect it (the TEMPO-DETECTOR HOOK) and `stored` is what it reported back.
    */
-  async engineTempo(songId: string): Promise<{ status: string; bpm: number | null; stored: number | null; message?: string }> {
+  async engineTempo(songId: string, forgetTempo = true): Promise<{ status: string; bpm: number | null; stored: number | null; message?: string }> {
     let stored: number | null = null;
     const engine = createAudioEngine({
       loadSong: (id) => registry.loadSong(id),
       getSong: (id) => {
         const def = registry.getSong(id);
-        if (!def) return undefined;
+        if (!def || !forgetTempo) return def;
         const { bpm: _known, ...rest } = def;
         return rest;
       },
@@ -242,8 +201,7 @@ declare global {
 
 const handle = { ready: false, registry, lab };
 window.__thunes = handle;
-void registry.uploadsRestored.then(async () => {
-  renderLists();
+void (async () => {
   await lab.sheet([{ characterId: 'builtin:mannequin', danceId: 'library:example-side-sway' }], [0.1, 0.35, 0.6, 0.85]).catch((error: unknown) => console.warn('initial sheet failed', error));
   handle.ready = true;
-});
+})();

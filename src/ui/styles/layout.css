@@ -209,5 +209,4 @@
   .picker__search input { font-size: 1rem; } /* 16px: stops iOS zooming on focus */
   .card-grid { --card-min: 104px; gap: var(--sp-2); }
   .card { border-radius: var(--r-md); }
-  .card--upload { min-height: 0; }
 }

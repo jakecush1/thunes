@@ -1,9 +1,12 @@
-# Adding your own characters, dances and music
+# Adding characters, dances and music
 
-There are two ways to bring your own files into Thunes:
+Content is added by whoever maintains the app: drop files into `public/assets/` and they ship with it, so every visitor gets them. Visitors cannot add files of their own.
 
-1. **Drop them into the repository** under `public/assets/`. They ship with the app and every visitor gets them.
-2. **Upload them in the browser.** They stay on that device only.
+What is there now:
+
+- `characters/jack.glb` and `characters/luc.glb`: Jack and Luc.
+- `dances/example-side-sway.json`: a small dance written as data.
+- `music/practice/` and `music/its-a-par-3/`: The Thunes' albums *Practice* and *It's a par 3*, one MP3 and one sidecar per track.
 
 ## Folder layout
 
@@ -38,25 +41,58 @@ Put `<full file name>.meta.json` next to a file to describe it, for example `pub
 | Field | Applies to | Meaning |
 | --- | --- | --- |
 | `name` | characters, dances | Display name |
-| `category` | characters, dances | Group in the picker |
+| `category` | characters, dances, songs | Group in the picker. For a song: its album, the heading it is listed under |
 | `height` | characters | Height on stage in metres (0.3 to 5). Default: the standard dancer height |
 | `bpm` | dances, songs | Tempo (30 to 300). Lets a dance follow the music's beat |
 | `beats` | dances | Length of the loop in beats. Default: duration x bpm / 60 |
 | `inPlace` | dances | `true` removes travel so the dancer stays on its spot |
 | `clip` | dances | Use only this animation clip of the file: a name or an index starting at 0 |
 | `title`, `artist`, `vibe` | songs | Title, artist and a short mood label |
+| `duration` | songs | Length in seconds, shown in the track list |
+| `year` | songs | Release year of the album. Albums are listed newest first |
 
 Unknown fields and out-of-range values are ignored. Invalid JSON prints a warning in the dev-server terminal and the file is used without metadata.
 
-Songs without a `bpm` get an estimate the first time they are played (it works best on music with a clear beat; set `bpm` in the sidecar if the estimate is off or doubled/halved).
+Songs without a `bpm` get an estimate the first time they are played. The estimate works on music with a rigid, clear beat (drum machines, click tracks); on a live band recording it usually finds nothing and the dancers fall back to 120 BPM, so give those songs a `bpm` in the sidecar.
+
+## Music
+
+A song file in `public/assets/music/` shows up in the music drawer's first tab, under its album. The synthesised tracks that are generated in code have a tab of their own.
+
+- Put each album in its own folder and start file names with the track number, so the tracks sort in album order: `music/practice/06-trog.mp3`.
+- Give every track a sidecar. This is `music/practice/06-trog.mp3.meta.json`:
+
+```json
+{
+  "title": "Trog",
+  "artist": "The Thunes",
+  "category": "Practice",
+  "year": 2026,
+  "duration": 117.0,
+  "bpm": 127.6
+}
+```
+
+- A song's id is `library:` plus the folder and file name (`library:practice-06-trog`). Saved scenes and share links refer to songs by id, so renaming a file breaks the scenes that use it.
+- The song a first-time visitor hears is named in `src/core/starter.ts`.
+- The tracks in the repository are the 128 kbps MP3 streams from [the band's Bandcamp](https://thethunes.bandcamp.com/). Their tempos were measured with a beat tracker and folded into 80 to 160 BPM. A band's tempo drifts, so dancers follow the average tempo of a song, not every beat of it.
+
+## Characters without a skeleton
+
+A character file that contains only a mesh (no bones, no skinning), like `jack.glb` and `luc.glb`, is given a skeleton when it loads. For that to work the model must:
+
+- stand upright (Y up) in a **T-pose**: arms straight out to the sides, within about 25° of horizontal;
+- be a single figure, with feet (so the app can tell front from back).
+
+Which way the model faces in the file does not matter. The fitted skeleton has no finger bones, and the weights are worked out from the shape, so loose clothing can fold angularly in extreme poses. A model with its own skeleton is always used as it is.
 
 ## Rig requirements
 
-Characters and dance files need a **humanoid skeleton**:
+Characters that come with a skeleton, and all dance files, need a **humanoid skeleton**:
 
 - Hips, a spine, head, and two arms (upper arm, forearm, hand) and two legs (thigh, shin, foot). Neck, shoulders, toes and fingers are used when present.
 - Bone names must be recognisable. The following conventions are understood, with or without prefixes such as `mixamorig:`: Mixamo (`LeftForeArm`), VRM / Unity humanoid (`leftLowerArm`), Blender and Rigify (`upper_arm.L`, `DEF-forearm.R`), Unreal mannequin (`lowerarm_l`), BVH / motion capture (`LeftElbow`, `LHipJoint`), 3ds Max Biped (`Bip01 L Forearm`) and similar left/right spellings (`L_`, `_l`, `.L`, `Left`).
-- Characters must be **skinned** and rest in a **T-pose or A-pose**, standing upright, facing forward. The bind pose is what counts, not the first animation frame.
+- A character with a skeleton must be **skinned** to it and rest in a **T-pose or A-pose**, standing upright, facing forward. The bind pose is what counts, not the first animation frame.
 - Scale and units do not matter (centimetre FBX files are fine): everything is scaled to the dancer height. The up axis is detected from the skeleton.
 - glTF files may use Meshopt compression. **Draco compression is not supported**: export without it.
 - Animals, props and robots without a human-like skeleton are refused, and the message lists the bones that could not be found.
@@ -70,16 +106,6 @@ Dance files may contain a mesh or only a skeleton with animation. Any dance play
 - Tick "In Place" on Mixamo when it is offered, or set `"inPlace": true` in the sidecar.
 - Mixamo names every clip `mixamo.com`; the dance is named after the file, so give the file a good name.
 - You do not need the same character for the animation and for the stage.
-
-## Uploads in the browser
-
-Uploading accepts the same model, audio and JSON files. Differences from the folders:
-
-- The files are stored in the browser (IndexedDB) on that device; they survive reloads but are not part of the project and nobody else sees them. If the browser does not allow storage (some private windows), uploads last until the page is closed, and the upload report says so.
-- One model file can yield both a character (if it has a skinned humanoid) and a dance for every animation clip in it.
-- There are no sidecars: names come from file and clip names, and the tempo of a song is detected on upload.
-- Limits: 200 MB per model, 100 MB per audio file, 2 MB per JSON file. A `.gltf` must be self-contained (use `.glb`).
-- Removing an upload deletes its stored file once nothing else from that file is left.
 
 ## Authoring a dance as JSON
 

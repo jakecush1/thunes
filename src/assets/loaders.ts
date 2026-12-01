@@ -1,35 +1,20 @@
 /**
- * Loaders for file-based definitions (library files and uploads), in the
- * shape the registry expects. The model code (three.js loaders) is imported
- * on first use, so it stays out of the initial bundle.
+ * Loaders for file-based definitions (the library files in public/assets), in
+ * the shape the registry expects. The model code (three.js loaders) is
+ * imported on first use, so it stays out of the initial bundle.
  */
 import { compileScheme } from '../dances/compile';
 import { validateScheme } from '../dances/scheme';
 import type { CharacterAsset, CharacterDef, DanceAsset, DanceDef, ModelFormat, SongDef } from '../types';
 import { extensionOf } from './formats';
-import type { DanceSource, ModelSource } from './models';
+import type { DanceSource } from './models';
 import type { RegistryLoaders } from './registry';
 
-/** URL scheme of uploaded files: `thunes-upload:<file id>`. The bytes come from the upload store, not the network. */
-export const UPLOAD_URL_PREFIX = 'thunes-upload:';
-
-/** The upload file id inside an upload URL, or null for ordinary URLs. */
-export function uploadFileId(url: string | undefined): string | null {
-  return url !== undefined && url.startsWith(UPLOAD_URL_PREFIX) ? url.slice(UPLOAD_URL_PREFIX.length) : null;
-}
-
-export interface FileLoaderOptions {
-  /** Bytes of an uploaded file by file id. */
-  uploadBlob?(fileId: string): Promise<Blob | undefined>;
-}
-
-/** The registry loaders plus cache control. */
+/** The registry loaders, all present. */
 export interface FileLoaders extends RegistryLoaders {
   character(def: CharacterDef): Promise<CharacterAsset>;
   dance(def: DanceDef): Promise<DanceAsset>;
   song(def: SongDef): Promise<ArrayBuffer>;
-  /** Drop the parsed dance file cached for this URL (after an upload was removed). */
-  forget(url: string): void;
 }
 
 function modelFormatOf(def: { format?: string; url?: string; name: string }): ModelFormat {
@@ -39,34 +24,24 @@ function modelFormatOf(def: { format?: string; url?: string; name: string }): Mo
 }
 
 /** Creates the loaders for definitions that have a `url`. */
-export function createFileLoaders(options: FileLoaderOptions = {}): FileLoaders {
+export function createFileLoaders(): FileLoaders {
   const danceSources = new Map<string, Promise<DanceSource>>();
-
-  async function sourceOf(url: string, name: string): Promise<ModelSource> {
-    const fileId = uploadFileId(url);
-    if (fileId === null) return { url, name };
-    const blob = await options.uploadBlob?.(fileId);
-    if (!blob) throw new Error(`"${name}" cannot be loaded: the uploaded file is no longer stored on this device.`);
-    return { blob, name };
-  }
 
   return {
     async character(def) {
       if (!def.url) throw new Error(`"${def.name}" has no file.`);
       const format = modelFormatOf(def);
-      const [models, source] = await Promise.all([import('./models'), sourceOf(def.url, def.name)]);
-      return models.buildCharacterAsset(def, await models.loadModel(source, format));
+      const models = await import('./models');
+      return models.buildCharacterAsset(def, await models.loadModel({ url: def.url, name: def.name }, format));
     },
 
     async dance(def) {
       const url = def.url;
       if (!url) throw new Error(`"${def.name}" has no file.`);
       if (def.format === 'json') {
-        const source = await sourceOf(url, def.name);
-        const text = 'blob' in source ? await source.blob.text() : await (await fetch(source.url)).text();
         let scheme;
         try {
-          scheme = validateScheme(JSON.parse(text) as unknown);
+          scheme = validateScheme((await (await fetch(url)).json()) as unknown);
         } catch (error) {
           throw new Error(`"${def.name}" is not a usable dance scheme: ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -77,9 +52,7 @@ export function createFileLoaders(options: FileLoaderOptions = {}): FileLoaders 
       const models = await import('./models');
       let pending = danceSources.get(url);
       if (!pending) {
-        pending = sourceOf(url, def.name)
-          .then((source) => models.loadModel(source, format))
-          .then((model) => models.buildDanceSource(model, def.name));
+        pending = models.loadModel({ url, name: def.name }, format).then((model) => models.buildDanceSource(model, def.name));
         danceSources.set(url, pending);
         pending.catch(() => {
           if (danceSources.get(url) === pending) danceSources.delete(url);
@@ -90,19 +63,9 @@ export function createFileLoaders(options: FileLoaderOptions = {}): FileLoaders 
 
     async song(def) {
       if (!def.url) throw new Error(`"${def.title}" has no audio source.`);
-      const fileId = uploadFileId(def.url);
-      if (fileId !== null) {
-        const blob = await options.uploadBlob?.(fileId);
-        if (!blob) throw new Error(`"${def.title}" cannot be played: the uploaded file is no longer stored on this device.`);
-        return blob.arrayBuffer();
-      }
       const response = await fetch(def.url);
       if (!response.ok) throw new Error(`Could not download "${def.title}" (HTTP ${response.status}).`);
       return response.arrayBuffer();
-    },
-
-    forget(url) {
-      danceSources.delete(url);
     },
   };
 }

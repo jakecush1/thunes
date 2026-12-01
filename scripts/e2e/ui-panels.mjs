@@ -1,6 +1,6 @@
-// Panels check: music drawer, scene drawer, save / My scenes / share dialogs and
-// window drag-and-drop, against the real app at desktop (1440×900) and phone
-// (390×844, reduced motion) sizes.
+// Panels check: music drawer (the band's albums and the synth tracks), scene
+// drawer (places and skies, camera loop), save / My scenes / share dialogs,
+// against the real app at desktop (1440×900) and phone (390×844, reduced motion) sizes.
 // Usage: node scripts/e2e/ui-panels.mjs [--preview]
 import { createChecks, frames, openPage, shot, startServer, waitForApp } from './harness.mjs';
 
@@ -46,51 +46,33 @@ async function waitPlaying(page, songId, timeout = 15000) {
     .catch(() => false);
 }
 
-/** A short 16-bit mono WAV (a beeping square wave) as a byte array, built in the page. */
-const DROP_WAV = async (page, name = 'tiny-beat.wav', selector = null) =>
-  page.evaluate(
-    async ({ name, selector }) => {
-      const rate = 22050;
-      const seconds = 2;
-      const n = rate * seconds;
-      const buffer = new ArrayBuffer(44 + n * 2);
-      const v = new DataView(buffer);
-      const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-      str(0, 'RIFF');
-      v.setUint32(4, 36 + n * 2, true);
-      str(8, 'WAVE');
-      str(12, 'fmt ');
-      v.setUint32(16, 16, true);
-      v.setUint16(20, 1, true);
-      v.setUint16(22, 1, true);
-      v.setUint32(24, rate, true);
-      v.setUint32(28, rate * 2, true);
-      v.setUint16(32, 2, true);
-      v.setUint16(34, 16, true);
-      str(36, 'data');
-      v.setUint32(40, n * 2, true);
-      for (let i = 0; i < n; i++) {
-        const t = i / rate;
-        const beat = (t * 2) % 1 < 0.12 ? 1 : 0; // 120 bpm clicks
-        const s = beat * Math.sign(Math.sin(2 * Math.PI * 220 * t)) * 0.5;
-        v.setInt16(44 + i * 2, s * 32767, true);
-      }
-      const file = new File([buffer], name, { type: 'audio/wav' });
-      const junk = new File(['hello'], 'notes.txt', { type: 'text/plain' });
-      const dt = new DataTransfer();
-      dt.items.add(file);
-      dt.items.add(junk);
-      const target = selector ? document.querySelector(selector) : document.querySelector('.stage-host canvas') ?? document.body;
-      const fire = (type) => target.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
-      fire('dragenter');
-      fire('dragover');
-      const overlayShown = !document.querySelector('.uploads')?.hidden;
-      fire('drop');
-      const overlayHidden = Boolean(document.querySelector('.uploads')?.hidden);
-      return { overlayShown, overlayHidden };
-    },
-    { name, selector },
-  );
+/** Brings the tab that lists a track to the front (the band's songs and the synth tracks are on separate tabs). */
+const showTrack = (page, songId) =>
+  page.evaluate((id) => {
+    const panel = document.querySelector(`.drawer.music .track[data-song="${id}"]`)?.closest('.tabpanel');
+    if (panel && !panel.classList.contains('is-active')) document.getElementById(panel.getAttribute('aria-labelledby'))?.click();
+  }, songId);
+
+/** The music drawer's tabs, the album headings and the tracks that can be seen. */
+const musicLists = (page) =>
+  page.evaluate(() => {
+    const shown = (el) => el.getClientRects().length > 0;
+    return {
+      tabs: [...document.querySelectorAll('.drawer.music .tab')].map((tab) => ({ label: tab.firstChild.textContent, count: Number(tab.querySelector('b')?.textContent), selected: tab.getAttribute('aria-selected') === 'true' })),
+      albums: [...document.querySelectorAll('.drawer.music .music__album')].filter(shown).map((album) => album.firstElementChild.textContent),
+      tracks: [...document.querySelectorAll('.drawer.music .track')].filter(shown).map((track) => track.dataset.song),
+    };
+  });
+
+/** Drags a file over the window and drops it. Files cannot be added in the browser any more: nothing may react. */
+const dropFile = (page) =>
+  page.evaluate(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['RIFF'], 'tiny-beat.wav', { type: 'audio/wav' }));
+    const target = document.querySelector('.stage-host canvas') ?? document.body;
+    for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }));
+    return document.querySelectorAll('.uploads, .dropzone, input[type="file"]').length;
+  });
 
 /** Press Tab until `selector` has focus (max `limit` presses). */
 async function tabTo(page, selector, limit = 60, shift = false) {
@@ -121,8 +103,11 @@ async function desktop() {
 
     // ── Music drawer ──
     const songs = await page.evaluate(() => __thunes.registry.listSongs().map((s) => s.id));
+    const bandSongs = await page.evaluate(() => __thunes.registry.listSongs().filter((s) => s.source === 'library').map((s) => s.id));
+    const synthSongs = await page.evaluate(() => __thunes.registry.listSongs().filter((s) => s.source === 'builtin').map((s) => s.id));
     const initialSong = (await state(page)).audio.songId;
-    checks.ok(await waitPlaying(page, initialSong), 'starter song plays after Enter', initialSong);
+    checks.ok(bandSongs.includes(initialSong), 'the starter scene plays one of the band\'s songs', initialSong);
+    checks.ok(await waitPlaying(page, initialSong, 30000), 'starter song plays after Enter', initialSong);
     checks.ok(
       /Now playing/.test(await page.textContent('.drawer.music .pill__meta')),
       'music pill says "Now playing"',
@@ -141,7 +126,31 @@ async function desktop() {
       await page.evaluate((id) => document.querySelector(`.track[data-song="${id}"]`)?.getAttribute('aria-current') === 'true', initialSong),
       'current song is marked',
     );
-    const other = songs.find((id) => id !== initialSong);
+    // Two tabs: the band's recordings by album (newest first), and the synth tracks.
+    let lists = await musicLists(page);
+    checks.ok(
+      lists.tabs.length === 2 && lists.tabs[0].label === 'The Thunes' && lists.tabs[0].count === bandSongs.length && lists.tabs[1].label === 'Synth' && lists.tabs[1].count === synthSongs.length,
+      'music has a tab for the band and one for the synth tracks, with counts',
+      JSON.stringify(lists.tabs),
+    );
+    checks.ok(lists.tabs[0].selected, "the band's tab is in front while one of their songs plays");
+    checks.ok(JSON.stringify(lists.albums) === JSON.stringify(['Practice', "It's a par 3"]), 'albums are listed newest first', JSON.stringify(lists.albums));
+    checks.ok(
+      lists.tracks.length === bandSongs.length + 1 && lists.tracks[0] === 'library:practice-01-karate' && lists.tracks.at(-1) === 'none' && !lists.tracks.some((id) => synthSongs.includes(id)),
+      "the band's tab lists their tracks in album order, and no synth track",
+      lists.tracks.slice(0, 3).join(','),
+    );
+    const karate = await page.evaluate(() => {
+      const row = document.querySelector('.drawer.music .track[data-song="library:practice-01-karate"]');
+      return { title: row.querySelector('.track__title').textContent, bpm: row.querySelector('.track__bpm').textContent, time: row.querySelector('.track__time').textContent };
+    });
+    checks.ok(karate.title === 'Karate' && Number(karate.bpm) > 60 && /^\d:\d\d$/.test(karate.time), 'a track row shows title, tempo and length', JSON.stringify(karate));
+    checks.ok(/bandcamp\.com/.test(await page.getAttribute('.drawer.music .music__credit a', 'href')), "the band's tab links to their Bandcamp");
+    await page.click('.drawer.music .tab:has-text("Synth")');
+    lists = await musicLists(page);
+    checks.ok(lists.tabs[1].selected && JSON.stringify(lists.tracks) === JSON.stringify([...synthSongs, 'none']) && lists.albums.length === 0, 'the Synth tab lists the built-in tracks', lists.tracks.join(','));
+    await shot(page, 'ui-panels/desktop-music-synth');
+    const other = synthSongs[0];
     await page.click(`.track[data-song="${other}"]`);
     checks.ok((await state(page)).audio.songId === other, 'choosing a song sets audio.songId');
     checks.ok(await waitPlaying(page, other), 'audio status reaches playing for the new song');
@@ -149,8 +158,6 @@ async function desktop() {
       (await page.textContent('.drawer.music .panel__title')) === (await page.evaluate((id) => __thunes.registry.getSong(id).title, other)),
       'drawer title follows the song',
     );
-    await settle(page, 300);
-    await shot(page, 'ui-panels/desktop-music');
 
     await page.click('.drawer.music .music__volume .btn--icon');
     checks.ok((await state(page)).audio.muted === true, 'volume-row mute button mutes');
@@ -172,35 +179,29 @@ async function desktop() {
     await page.waitForFunction(() => __thunes.audio.status.state === 'idle', null, { timeout: 5000 }).catch(() => {});
     checks.ok((await page.evaluate(() => __thunes.audio.status.state)) === 'idle', 'audio goes idle with no music');
     checks.ok((await page.textContent('.drawer.music .pill__title')) === 'No music', 'pill shows "No music"');
+    // A song chosen from outside the drawer (a loaded scene) brings its tab forward.
+    await page.evaluate((id) => __thunes.store.updateAudio({ songId: id }), bandSongs[0]);
+    checks.ok((await musicLists(page)).tabs[0].selected, "choosing one of the band's songs from outside brings their tab forward");
     await page.click(`.track[data-song="${initialSong}"]`);
     checks.ok(await waitPlaying(page, initialSong), 'switching back plays again');
+    await settle(page, 300);
+    await shot(page, 'ui-panels/desktop-music');
 
-    // ── Drop a WAV onto the window ──
-    const songCount = songs.length;
-    const drop = await DROP_WAV(page);
-    checks.ok(drop.overlayShown, 'dragging files shows the drop overlay');
-    checks.ok(drop.overlayHidden, 'dropping hides the overlay');
-    const added = await page
-      .waitForFunction((n) => __thunes.registry.listSongs().length === n + 1, songCount, { timeout: 15000 })
-      .then(() => true)
-      .catch(() => false);
-    checks.ok(added, 'dropped WAV becomes a song');
-    await page.waitForTimeout(200);
-    const toasts = await toastTexts(page);
-    checks.ok(toasts.some((t) => /Added 1 song/.test(t)), 'toast reports the added song', toasts.join(' | '));
-    checks.ok(toasts.some((t) => /notes\.txt/.test(t)), 'toast gives the reason for the rejected file', toasts.join(' | '));
-    const uploadId = await page.evaluate(() => __thunes.registry.listSongs().find((s) => s.source === 'upload')?.id);
-    checks.ok(await visible(page, `.track[data-song="${uploadId}"]`), 'uploaded song appears in the list');
-    await page.click(`.track[data-song="${uploadId}"]`);
-    checks.ok(await waitPlaying(page, uploadId), 'uploaded song plays');
-    await shot(page, 'ui-panels/desktop-music-upload');
+    // ── Files cannot be added in the browser ──
+    const reacting = await dropFile(page);
+    await page.waitForTimeout(300);
+    checks.ok(
+      reacting === 0 && (await page.evaluate(() => __thunes.registry.listSongs().length)) === songs.length && (await toastTexts(page)).length === 0,
+      'dropping a file on the page does nothing: no overlay, no dropzone, no new song',
+      `${reacting} ${await toastTexts(page)}`,
+    );
+    checks.ok(!/add your own|upload/i.test(await page.textContent('.drawer.music .panel')), 'the music drawer does not offer to add your own music');
 
-    // ── Share (with the uploaded song: warning) ──
+    // ── Share ──
     await page.click('button[aria-label="Share scene"]');
     await page.waitForFunction(() => document.querySelector('.share-dialog input')?.value.startsWith('http'));
     const shareUrl = await page.inputValue('.share-dialog input');
     checks.ok(shareUrl.includes('#s='), 'share link carries the scene', shareUrl.slice(0, 80));
-    checks.ok(await visible(page, '.share-dialog__warning'), 'share dialog warns about uploaded assets');
     checks.ok(
       (await page.textContent('.share-dialog__length')).startsWith(`${shareUrl.length.toLocaleString('en-US')} characters`),
       'share dialog shows the link length',
@@ -213,98 +214,38 @@ async function desktop() {
     await page.keyboard.press('Escape');
     checks.ok(!(await visible(page, '.share-dialog')), 'Escape closes the share dialog');
 
-    // Remove the uploaded song again (confirm).
-    await page.click(`.music__item:has(.track[data-song="${uploadId}"]) .music__remove`);
-    await page.click('.modal--confirm .btn--danger');
-    const removed = await page
-      .waitForFunction((id) => !__thunes.registry.getSong(id), uploadId, { timeout: 5000 })
-      .then(() => true)
-      .catch(() => false);
-    checks.ok(
-      removed && (await state(page)).audio.songId === null,
-      'removing the playing upload deletes it and falls back to no music',
-      `${removed} ${(await state(page)).audio.songId} ${await toastTexts(page)}`,
-    );
-    // The drawer's own dropzone adds the song and plays it.
-    await DROP_WAV(page, 'zone-beat.wav', '.music__drop');
-    const zoneId = await page
-      .waitForFunction(() => __thunes.registry.listSongs().find((s) => s.source === 'upload')?.id, null, { timeout: 15000 })
-      .then((h) => h.jsonValue())
-      .catch(() => null);
-    checks.ok(zoneId && (await state(page)).audio.songId === zoneId, 'music dropzone adds the song and plays it', String(zoneId));
-    if (zoneId) {
-      await page.click(`.music__item:has(.track[data-song="${zoneId}"]) .music__remove`);
-      await page.click('.modal--confirm .btn--danger');
-      await page.waitForFunction((id) => !__thunes.registry.getSong(id), zoneId, { timeout: 5000 }).catch(() => {});
-    }
-    await page.click(`.track[data-song="${initialSong}"]`);
-
     // ── Scene drawer ──
     await page.click('.drawer.scene .pill__main');
     await settle(page);
     checks.ok(await visible(page, '.drawer.scene .panel') && !(await visible(page, '.drawer.music .panel')), 'scene drawer opens and closes the music drawer');
-    await page.click('.drawer.scene label.swatch:has(input[value="lagoon"])');
-    checks.ok((await state(page)).scene.background === 'lagoon', 'backdrop swatch sets the background');
-    checks.ok(/Lagoon/.test(await page.textContent('.drawer.scene .pill__meta')), 'pill summary names the backdrop');
-    await page.evaluate(() => {
-      const input = document.querySelector('.drawer.scene .swatch--custom input[type="color"][aria-label="Custom backdrop colour"]');
-      input.value = '#336699';
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    const sceneDrawer = await page.evaluate(() => ({
+      sections: [...document.querySelectorAll('.drawer.scene .section__title')].map((t) => t.textContent),
+      groups: [...document.querySelectorAll('.drawer.scene .scene__group')].map((g) => g.textContent),
+      swatches: [...document.querySelectorAll('.drawer.scene .swatch input[type="radio"]')].map((i) => i.value),
+      colourInputs: document.querySelectorAll('.drawer.scene input[type="color"]').length,
+    }));
+    checks.ok(JSON.stringify(sceneDrawer.sections) === JSON.stringify(['Backdrop', 'Camera loop']), 'the scene drawer has the backdrop and the camera loop, nothing else', sceneDrawer.sections.join(','));
+    checks.ok(JSON.stringify(sceneDrawer.groups) === JSON.stringify(['Places', 'Skies']) && sceneDrawer.swatches.length === 8 && sceneDrawer.colourInputs === 0, 'backdrops: four places and four skies, no gradients, solids or custom colour', sceneDrawer.swatches.join(','));
+    await page.click('.drawer.scene label.swatch:has(input[value="polar"])');
+    checks.ok((await state(page)).scene.background === 'polar', 'backdrop swatch sets the background');
+    checks.ok(/Polar Glow/.test(await page.textContent('.drawer.scene .pill__meta')), 'pill summary names the backdrop');
     let scene = (await state(page)).scene;
-    checks.ok(scene.background === 'custom' && scene.backgroundColor === '#336699', 'custom backdrop colour', `${scene.background} ${scene.backgroundColor}`);
-    await page.click('.drawer.scene label.swatch:has(input[value="deepfield"])');
-    await page.click('.drawer.scene .seg__item:has(input[value="checker"])');
-    checks.ok((await state(page)).scene.floorStyle === 'checker', 'floor style switch');
-    checks.ok((await page.textContent('.scene__floor-row .field-row__label')) === 'Square colour', 'floor colour label follows the style');
-    await page.click('.drawer.scene label.swatch:has(input[value="#6aa6d8"])');
-    checks.ok((await state(page)).scene.floorColor === '#6aa6d8', 'floor colour swatch');
-    await page.click('.drawer.scene label.swatch:has(input[value="auto"])');
-    checks.ok((await state(page)).scene.floorColor === null, '"auto" floor colour is null');
-    for (const [label, key] of [
-      ['Brightness', 'brightness'],
-      ['Exposure', 'exposure'],
-      ['Fog', 'fog'],
-    ]) {
-      const before = (await state(page)).scene[key];
-      await page.focus(`.drawer.scene .slider-row:has(label:text-is("${label}")) input`);
-      for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
-      const after = (await state(page)).scene[key];
-      checks.ok(Math.abs(after - before - 0.05) < 0.005, `${label} slider changes scene.${key}`, `${before} → ${after}`);
-    }
 
-    // Strobe consent: decline, then accept.
-    await page.focus('.drawer.scene .slider-row:has(label:text-is("Intensity")) input');
-    await page.keyboard.press('ArrowRight');
-    await page.waitForSelector('.modal--confirm:not([hidden])', { timeout: 3000 }).catch(() => {});
-    checks.ok(await visible(page, '.modal--confirm'), 'raising strobe intensity asks for consent');
-    checks.ok(/seizures/.test(await page.textContent('.modal--confirm')), 'consent dialog carries the photosensitivity warning');
-    checks.ok((await state(page)).ui.strobeAllowed === false, 'no consent yet while asking');
-    await shot(page, 'ui-panels/desktop-strobe-consent');
-    await page.click('.modal--confirm .btn--ghost');
-    await settle(page, 200);
-    scene = (await state(page)).scene;
-    checks.ok(scene.strobeIntensity === 0 && (await state(page)).ui.strobeAllowed === false, 'declining puts intensity back to 0', String(scene.strobeIntensity));
-    checks.ok((await page.inputValue('.drawer.scene .slider-row:has(label:text-is("Intensity")) input')) === '0', 'intensity slider shows 0 after declining');
-    await page.focus('.drawer.scene .slider-row:has(label:text-is("Intensity")) input');
-    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
-    await page.waitForSelector('.modal--confirm:not([hidden])', { timeout: 3000 }).catch(() => {});
-    checks.ok((await page.$$('.modal--confirm')).length === 1, 'only one consent dialog at a time');
-    await page.click('.modal--confirm .btn--primary');
-    await settle(page, 200);
-    checks.ok((await state(page)).ui.strobeAllowed === true, 'accepting allows the strobe');
-    checks.ok((await state(page)).scene.strobeIntensity > 0, 'intensity stays raised after accepting');
-    checks.ok(!(await visible(page, '.scene__blocked')), 'no "paused" note once allowed');
-    await page.focus('.drawer.scene .slider-row:has(label:text-is("Intensity")) input');
-    await page.keyboard.press('Home');
-    checks.ok((await state(page)).scene.strobeIntensity === 0, 'Home key turns the strobe off');
-    await page.click('.drawer.scene .scene__strobe-sync');
-    checks.ok((await state(page)).scene.strobeSync === false, 'strobe sync toggle');
-    checks.ok(await page.locator('.drawer.scene .slider-row:has(label:text-is("Speed"))').isVisible() && !(await visible(page, '.scene__division')), 'unsynced strobe shows speed (bpm)');
-    await page.click('.drawer.scene .scene__strobe-sync');
-    await page.click('.scene__division .seg__item:has(input[value="2"])');
-    checks.ok((await state(page)).scene.strobeDivision === 2, 'flashes per beat');
+    // A place: once the places are preloaded it is on screen in the same step, and the camera moves to its view.
+    await page.waitForFunction(() => __thunes.stage.debug().backdrop.placesReady.length === 4, null, { timeout: 90000 }).catch(() => {});
+    checks.ok((await page.evaluate(() => __thunes.stage.debug().backdrop.placesReady.length)) === 4, 'the four places are preloaded in the background');
+    await page.click('.drawer.scene label.swatch:has(input[value="ocean"])');
+    const ocean = await page.evaluate(() => ({ backdrop: __thunes.stage.debug().backdrop, floor: __thunes.stage.context.scene.getObjectByName('floor').visible }));
+    checks.ok(ocean.backdrop.shown === 'ocean' && ocean.floor === false, 'a preloaded place is shown the moment it is chosen', JSON.stringify(ocean));
+    await page.evaluate(() => __thunes.stage.backdropReady());
+    await frames(page, 2);
+    checks.ok((await state(page)).camera.position[2] > 20, 'choosing the ocean moves the camera to its side-on view', JSON.stringify((await state(page)).camera));
+    checks.ok((await page.textContent('.drawer.scene .section__note')) === 'Ocean', 'the backdrop note names the place', await page.textContent('.drawer.scene .section__note'));
+    await shot(page, 'ui-panels/desktop-scene-ocean');
+    await page.click('.drawer.scene label.swatch:has(input[value="deepfield"])');
+    await page.evaluate(() => __thunes.stage.backdropReady());
+    await frames(page, 2);
+    checks.ok(Math.abs((await state(page)).camera.position[2] - 7.5) < 1e-6 && (await page.evaluate(() => __thunes.stage.context.scene.getObjectByName('floor').visible)), 'leaving it returns the camera and the dance floor', JSON.stringify((await state(page)).camera));
 
     // Camera loop
     await page.click('.drawer.scene .scene__orbit');
@@ -322,7 +263,7 @@ async function desktop() {
     checks.ok((await state(page)).scene.cameraLoop === false, 'camera loop toggle off');
     await page.click('.drawer.scene .scene__reset');
     scene = (await state(page)).scene;
-    checks.ok(scene.background === 'club' && scene.floorStyle === 'grid' && scene.strobeDivision === 1, 'Reset restores scene defaults');
+    checks.ok(scene.background === 'lastlight' && scene.cameraLoopDistance === 8, 'Reset restores scene defaults', JSON.stringify(scene));
     await page.click('.toast .btn:text-is("Undo")');
     checks.ok((await state(page)).scene.background === 'deepfield', 'Undo after reset brings the settings back');
 
@@ -377,7 +318,7 @@ async function desktop() {
     await page.reload();
     await waitForApp(page);
     await enter(page);
-    await page.evaluate(() => __thunes.store.updateScene({ background: 'white' }));
+    await page.evaluate(() => __thunes.store.updateScene({ background: 'daydream' }));
     await page.click('button[aria-label="My scenes"]');
     await page.waitForSelector('.library-dialog:not([hidden])');
     checks.ok((await page.textContent('.library-dialog__grid')).includes('E2E party'), 'saved scene survives a reload');
@@ -402,12 +343,11 @@ async function desktop() {
     checks.ok((await state(page)).dancers.length === 0, '"Start a fresh stage" clears the dancers');
     await page.evaluate(() => __thunes.store.undo());
 
-    // ── Share round trip, with a strobe in the scene ──
-    await page.evaluate(() => __thunes.store.updateScene({ strobeIntensity: 0.5, background: 'ember', floorStyle: 'tiles' }));
+    // ── Share round trip, with a place as the backdrop ──
+    await page.evaluate(() => __thunes.store.updateScene({ background: 'city' }));
     await page.click('button[aria-label="Share scene"]');
     await page.waitForFunction(() => document.querySelector('.share-dialog input')?.value.startsWith('http'));
     const url2 = await page.inputValue('.share-dialog input');
-    checks.ok(!(await visible(page, '.share-dialog__warning')), 'no upload warning without uploads');
     const original = await page.evaluate(() => __thunes.store.getDocument());
     await page.keyboard.press('Escape');
     const other2 = await context.newPage();
@@ -422,25 +362,23 @@ async function desktop() {
     checks.ok(diff.length === 0, 'share link opens the same document', diff.map((k) => `${k}: ${JSON.stringify(original[k])} vs ${JSON.stringify(opened[k])}`).join(' ; '));
     await other2.click('.splash__enter');
     await other2.waitForFunction(() => __thunes.store.getState().ui.entered);
+    const sharedBackdrop = await other2.evaluate(async () => {
+      await __thunes.stage.backdropReady();
+      return __thunes.stage.debug().backdrop;
+    });
+    checks.ok(sharedBackdrop.shown === 'city', 'the shared page shows the place', JSON.stringify(sharedBackdrop));
     await other2.waitForTimeout(300);
-    const t2 = await toastTexts(other2);
-    checks.ok(t2.some((t) => /strobe/.test(t)), 'shared scene with a strobe shows a consent prompt', t2.join(' | '));
-    checks.ok((await state(other2)).ui.strobeAllowed === false, 'shared strobe does not flash without consent');
-    await shot(other2, 'ui-panels/desktop-shared-strobe-prompt');
-    await other2.click('.toast .btn:text-is("Allow…")');
-    await other2.waitForSelector('.modal--confirm:not([hidden])');
-    await other2.click('.modal--confirm .btn--primary');
-    checks.ok((await state(other2)).ui.strobeAllowed === true, 'prompt → confirm allows the strobe');
+    await shot(other2, 'ui-panels/desktop-shared');
     checks.ok(problems2.length === 0, 'no console errors on the shared page', problems2.join(' | '));
     await other2.close();
-    await page.evaluate(() => __thunes.store.updateScene({ strobeIntensity: 0 }));
+    await page.evaluate(() => __thunes.store.updateScene({ background: 'deepfield' }));
 
     // ── Keyboard only ──
     await page.evaluate(() => document.activeElement?.blur());
     checks.ok(await tabTo(page, '.drawer.music .pill__main'), 'Tab reaches the music pill');
     await page.keyboard.press('Enter');
     checks.ok(await visible(page, '.drawer.music .panel'), 'Enter opens the music drawer');
-    const target = songs.find((id) => id !== (initialSong ?? '') && id !== other) ?? other;
+    const target = (await musicLists(page)).tracks.find((id) => id !== initialSong && id !== 'none');
     checks.ok(await tabTo(page, `.track[data-song="${target}"]`), 'Tab reaches a track');
     await page.keyboard.press('Enter');
     checks.ok((await state(page)).audio.songId === target, 'Enter on a track picks it');
@@ -472,6 +410,7 @@ async function desktop() {
     // Error state: a song that cannot be decoded.
     await page.evaluate(() => __thunes.registry.register({ songs: [{ id: 'library:broken', source: 'library', title: 'Broken Tape', url: 'data:audio/mpeg;base64,AAAAAAAA' }] }));
     await page.click('.drawer.music .pill__main');
+    await showTrack(page, 'library:broken');
     await page.click('.track[data-song="library:broken"]');
     const failed = await page
       .waitForFunction(() => __thunes.audio.status.state === 'error', null, { timeout: 10000 })
@@ -498,7 +437,7 @@ async function phone() {
     await waitForApp(page);
     await enter(page);
     const songId = (await state(page)).audio.songId;
-    checks.ok(await waitPlaying(page, songId), 'phone: song plays');
+    checks.ok(await waitPlaying(page, songId, 30000), 'phone: song plays');
     checks.ok(
       await page.evaluate(() => !document.querySelector('.drawer.music .pill .levels')?.classList.contains('is-live')),
       'phone: level bars stay still with reduced motion',
@@ -508,6 +447,7 @@ async function phone() {
     await settle(page);
     checks.ok(await inViewport(page, '.drawer.music .panel'), 'phone: music sheet fits the screen');
     const other = await page.evaluate((id) => __thunes.registry.listSongs().find((s) => s.id !== id).id, songId);
+    await showTrack(page, other);
     await page.click(`.track[data-song="${other}"]`);
     checks.ok(await waitPlaying(page, other), 'phone: picking a track plays it');
     await shot(page, 'ui-panels/phone-music');
@@ -517,15 +457,8 @@ async function phone() {
     });
     await settle(page);
     checks.ok(await inViewport(page, '.drawer.scene .panel') && !(await visible(page, '.drawer.music .panel')), 'phone: scene sheet replaces the music sheet');
-    checks.ok(/reduced motion/.test(await page.textContent('.scene__callout')), 'phone: strobe warning mentions reduced motion');
-    await page.click('.drawer.scene label.swatch:has(input[value="bubblegum"])');
-    checks.ok((await state(page)).scene.background === 'bubblegum', 'phone: backdrop swatch');
-    await page.$eval('.drawer.scene .panel__body', (b) => (b.scrollTop = b.scrollHeight));
-    await page.focus('.drawer.scene .slider-row:has(label:text-is("Intensity")) input');
-    await page.keyboard.press('ArrowRight');
-    await page.waitForSelector('.modal--confirm:not([hidden])');
-    checks.ok(/reduce motion/.test(await page.textContent('.modal--confirm')), 'phone: consent dialog mentions reduced motion');
-    await page.click('.modal--confirm .btn--ghost');
+    await page.click('.drawer.scene label.swatch:has(input[value="daydream"])');
+    checks.ok((await state(page)).scene.background === 'daydream', 'phone: backdrop swatch');
     await shot(page, 'ui-panels/phone-scene');
     await page.keyboard.press('Escape');
     await page.evaluate(() => __thunes.store.updateUi({}));

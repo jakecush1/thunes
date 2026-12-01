@@ -12,6 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { CHARACTER_HEIGHT } from '../config';
+import { AutoRigError, autoRig, isUnrigged } from '../rig/autorig';
 import { CANONICAL_BONES } from '../rig/bones';
 import type { CanonicalBone } from '../rig/bones';
 import { mapHumanoid } from '../rig/humanoid';
@@ -307,16 +308,40 @@ interface PreparedHumanoid {
 }
 
 /**
- * Maps the humanoid, puts it into its rest pose (bind pose for skinned files,
- * the loaded transforms otherwise) and normalises it. Throws when it is not a humanoid.
+ * Gives a statue (meshes, no skeleton) a skeleton and skin: the returned
+ * hierarchy replaces `root`, shares its materials and owns new geometry (the
+ * statue's own geometry is freed). Throws readably when the statue is not a
+ * T-posed figure.
  */
-function prepareHumanoid(model: LoadedModel, height: number, label: string): PreparedHumanoid {
-  const root = model.root;
+function rigStatue(root: THREE.Object3D, height: number, label: string): THREE.Object3D {
+  let rigged;
+  try {
+    rigged = autoRig(root, { height });
+  } catch (error) {
+    if (!(error instanceof AutoRigError)) throw error;
+    throw new Error(`"${label}" cannot be used: it has no skeleton, and one could not be fitted automatically because ${error.message}.`);
+  }
+  root.traverse((node) => (node as THREE.Mesh).geometry?.dispose());
+  return rigged.root;
+}
+
+/**
+ * Maps the humanoid, puts it into its rest pose (bind pose for skinned files,
+ * the loaded transforms otherwise) and normalises it. Throws when it is not a
+ * humanoid. With `rigStatues`, a file that has meshes but no skeleton at all
+ * is rigged automatically first (see rig/autorig.ts).
+ */
+function prepareHumanoid(model: LoadedModel, height: number, label: string, rigStatues = false): PreparedHumanoid {
+  let root = model.root;
   root.removeFromParent();
   removeCamerasAndLights(root);
   sanitizeNames(root, model.animations);
   root.updateMatrixWorld(true);
-  const mapping = mapHumanoid(root);
+  let mapping = mapHumanoid(root);
+  if (!mapping.isHumanoid && rigStatues && isUnrigged(root)) {
+    root = rigStatue(root, height, label);
+    mapping = mapHumanoid(root);
+  }
   if (!mapping.isHumanoid) throw new Error(`"${label}" cannot be used: ${describeNotHumanoid(mapping)}`);
   const skinned = applyBindPose(root);
   const normalized = normalizeHumanoid(root, mapping, { height });
@@ -378,15 +403,16 @@ export function disposeModel(root: THREE.Object3D): void {
 }
 
 /**
- * Builds a character from a parsed model. The model must contain a humanoid
- * skeleton and at least one mesh; otherwise a readable Error is thrown. The
- * model's hierarchy becomes the asset's private rest-pose template (and rig);
- * every instance is an independent clone of it.
+ * Builds a character from a parsed model. The model must contain at least one
+ * mesh and either a humanoid skeleton or, with no skeleton at all, a figure
+ * standing in a T-pose (which is rigged automatically); otherwise a readable
+ * Error is thrown. The model's hierarchy becomes the asset's private rest-pose
+ * template (and rig); every instance is an independent clone of it.
  */
 export function buildCharacterAsset(def: CharacterDef, model: LoadedModel): CharacterAsset {
   const label = def.name;
   if (!hasMesh(model.root)) throw new Error(`"${label}" cannot be used as a character: the file contains a skeleton but no mesh.`);
-  const prepared = prepareHumanoid(model, def.height ?? CHARACTER_HEIGHT, label);
+  const prepared = prepareHumanoid(model, def.height ?? CHARACTER_HEIGHT, label, true);
   const template = prepared.wrapper;
   template.name = def.id;
 
@@ -663,32 +689,4 @@ export function buildDanceAsset(def: DanceDef, source: DanceSource): DanceAsset 
     }
   }
   return { def, clip, rig, duration: clip.duration, bpm, beats: bpm !== null ? beats : null };
-}
-
-// ———————————————————————————————————————————————————————————— Uploads ——
-
-/** What an uploaded model file can be used for. */
-export interface ModelAnalysis {
-  /** It has a mesh on a humanoid skeleton. */
-  character: boolean;
-  /** Clips long enough to be dances. */
-  clips: { index: number; name: string; duration: number }[];
-}
-
-/**
- * Parses a model file just to find out what it offers, then frees it.
- * Rejects with a readable Error when the file cannot be read or holds no humanoid.
- */
-export async function analyseModel(source: ModelSource, format: ModelFormat): Promise<ModelAnalysis> {
-  const model = await loadModel(source, format);
-  try {
-    const label = labelOf(source);
-    sanitizeNames(model.root, model.animations);
-    model.root.updateMatrixWorld(true);
-    const mapping = mapHumanoid(model.root);
-    if (!mapping.isHumanoid) throw new Error(`"${label}" cannot be used: ${describeNotHumanoid(mapping)}`);
-    return { character: hasMesh(model.root), clips: danceClips(model.animations) };
-  } finally {
-    disposeModel(model.root);
-  }
 }
