@@ -1,10 +1,13 @@
-/** The scene a first-time visitor lands on: a small crew already dancing to one of the band's songs. */
+/** The scene the app opens on: a small crew already dancing in the forest to one of the band's songs. */
 import { AUDIO_DEFAULTS, FALLBACK_CHARACTER_ID } from '../config';
 import type { SceneDocument } from '../types';
 import { defaultDancer, emptyDocument } from './serialize';
 
 /** The song the starter scene plays: "Trog" from Practice, which has the clearest beat of the album. */
 export const STARTER_SONG_ID = 'library:practice-06-trog';
+
+/** The backdrop the starter scene opens on: the forest clearing (a place id from stage/backgrounds.ts). */
+export const STARTER_BACKGROUND_ID = 'forest';
 
 /**
  * The starter crew, front row first. Jack and Luc are files in
@@ -29,6 +32,7 @@ export function starterDocument(options: StarterOptions = {}): SceneDocument {
   const has = options.has ?? (() => true);
   const document = emptyDocument();
   if (options.portrait) document.camera = { position: [0, 2.6, 14], target: [0, 1, 0] };
+  document.scene.background = STARTER_BACKGROUND_ID;
   document.audio.songId = has('song', STARTER_SONG_ID) ? STARTER_SONG_ID : AUDIO_DEFAULTS.songId;
   document.dancers = CREW.map((member) => ({
     ...defaultDancer(member.id, has('character', member.character) ? member.character : member.standIn, member.dance),
